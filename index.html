@@ -1,0 +1,370 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>ABYSSAL CHOIR — Living Bioluminescent Ecosystem &amp; Procedural Soundscape</title>
+    <meta
+      name="description"
+      content="An interactive deep-sea ecosystem combining WebGL2 Navier-Stokes fluid dynamics, evolving neural-network organisms, and a procedural Web Audio generative soundtrack."
+    />
+    <link
+      rel="icon"
+      type="image/svg+xml"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='30' fill='%2304101a'/%3E%3Ccircle cx='32' cy='32' r='16' fill='none' stroke='%235ce1e6' stroke-width='3' opacity='0.85'/%3E%3Ccircle cx='32' cy='32' r='6' fill='%239ff6f9'/%3E%3C/svg%3E"
+    />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;1,400&family=JetBrains+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="/src/styles/main.css" />
+  </head>
+  <body>
+    <main id="app-stage" aria-label="Abyssal Choir Living Ecosystem">
+      <!-- Layered Full-Bleed Simulation Canvases -->
+      <canvas id="fluid-canvas" aria-hidden="true"></canvas>
+      <canvas id="ecosystem-canvas" aria-label="Interactive bioluminescent ocean basin"></canvas>
+
+      <!-- Top Floating Scientific Instrument Bar -->
+      <header id="top-bar" class="glass-bar">
+        <div class="bar-group bar-brand">
+          <h1 class="wordmark">ABYSSAL CHOIR</h1>
+          <span class="divider" aria-hidden="true"></span>
+          <label class="sr-only" for="biome-select">Biome Preset</label>
+          <select id="biome-select" class="instrument-select" title="Select ecosystem biome"></select>
+        </div>
+
+        <div class="bar-group bar-telemetry" aria-live="polite">
+          <div class="stat-item">
+            <span class="stat-label">POP</span>
+            <span id="stat-pop" class="stat-value">0</span>
+          </div>
+          <div class="stat-item">
+            <span class="stat-label">CLADES</span>
+            <span id="stat-species" class="stat-value">0</span>
+          </div>
+          <div class="stat-item">
+            <span class="stat-label">MAX GEN</span>
+            <span id="stat-gen" class="stat-value">1</span>
+          </div>
+          <div class="stat-item stat-fps-wrap">
+            <span class="stat-label">FPS</span>
+            <span id="stat-fps" class="stat-value">60</span>
+          </div>
+        </div>
+
+        <div class="bar-group bar-controls">
+          <div class="segmented-control" role="group" aria-label="Simulation speed">
+            <button id="speed-0" class="seg-btn" data-speed="0" title="Pause (P)">⏸</button>
+            <button id="speed-1" class="seg-btn active" data-speed="1" title="Real-time 1×">1×</button>
+            <button id="speed-4" class="seg-btn" data-speed="4" title="Fast evolution 4×">4×</button>
+            <button id="speed-15" class="seg-btn" data-speed="15" title="Time-warp 15×">15×</button>
+          </div>
+
+          <span class="divider" aria-hidden="true"></span>
+
+          <button id="toggle-evolution" class="icon-btn" title="Evolution &amp; Phylogeny (E)">
+            Phylogeny
+          </button>
+          <button id="toggle-genelab" class="icon-btn" title="Gene Lab Splicer (G)">
+            Gene Lab
+          </button>
+          <button id="toggle-audio" class="icon-btn" title="Audio Synthesizer Controls (A)">
+            Audio
+          </button>
+          <button id="toggle-cinematic" class="icon-btn subtle" title="Cinematic Mode — Hide UI (H)">
+            Cinematic
+          </button>
+          <button id="btn-reset" class="icon-btn subtle" title="Re-seed current biome">
+            Reset
+          </button>
+        </div>
+      </header>
+
+      <!-- Left Collapsible Drawer: Evolution, Phylogeny & Naturalist Field Notes -->
+      <aside id="evolution-drawer" class="side-drawer left-drawer" aria-label="Evolution and Phylogeny">
+        <div class="drawer-header">
+          <div>
+            <p class="eyebrow">EVOLUTIONARY RECORD</p>
+            <h2 class="drawer-title">Phylogeny &amp; Biomass</h2>
+          </div>
+          <button id="close-evolution" class="close-btn" aria-label="Close Evolution Panel">×</button>
+        </div>
+
+        <div class="drawer-scroll">
+          <section class="panel-section">
+            <div class="section-head">
+              <h3>Clade Divergence Tree</h3>
+              <span id="clade-summary-pill" class="mono-meta">4 active</span>
+            </div>
+            <div class="canvas-frame">
+              <canvas id="phylogeny-canvas"></canvas>
+            </div>
+          </section>
+
+          <section class="panel-section">
+            <div class="section-head">
+              <h3>Trophic Biomass</h3>
+              <span id="nutrient-meta" class="mono-meta">Nutrient 50%</span>
+            </div>
+            <div class="canvas-frame">
+              <canvas id="population-canvas"></canvas>
+            </div>
+          </section>
+
+          <section class="panel-section">
+            <div class="section-head">
+              <h3>Naturalist Field Notes</h3>
+              <span class="mono-meta">LIVE LOG</span>
+            </div>
+            <ul id="field-notes-list" class="field-notes-list"></ul>
+          </section>
+        </div>
+      </aside>
+
+      <!-- Right Collapsible Drawer: Microscope Inspector & Live Neural Net -->
+      <aside id="microscope-drawer" class="side-drawer right-drawer" aria-label="Microscope Inspector">
+        <div class="drawer-header">
+          <div>
+            <p class="eyebrow">MICROSCOPE LOCK</p>
+            <h2 id="micro-species" class="drawer-title">Select an organism</h2>
+          </div>
+          <button id="close-microscope" class="close-btn" aria-label="Release Microscope Lock">×</button>
+        </div>
+
+        <div id="micro-empty" class="micro-empty">
+          Click any swimming organism in the basin to lock the microscope, view its sensory cone, and watch its neural network fire live.
+        </div>
+
+        <div id="micro-content" class="drawer-scroll hidden">
+          <div class="micro-badges">
+            <span id="micro-diet-badge" class="meta-chip">GRAZER</span>
+            <span id="micro-gen-badge" class="meta-chip">GEN 1</span>
+            <span id="micro-voice-badge" class="meta-chip">CRYSTALLINE FM</span>
+          </div>
+
+          <div class="vitals-grid">
+            <div class="vital-cell">
+              <span class="vital-label">ENERGY</span>
+              <div class="mini-bar"><span id="micro-energy-bar"></span></div>
+              <span id="micro-energy-val" class="vital-num">0%</span>
+            </div>
+            <div class="vital-cell">
+              <span class="vital-label">AGE</span>
+              <span id="micro-age-val" class="vital-num">0s</span>
+            </div>
+            <div class="vital-cell">
+              <span class="vital-label">OFFSPRING</span>
+              <span id="micro-offspring-val" class="vital-num">0</span>
+            </div>
+            <div class="vital-cell">
+              <span class="vital-label">GLOW</span>
+              <span id="micro-glow-val" class="vital-num">0%</span>
+            </div>
+          </div>
+
+          <section class="panel-section">
+            <div class="section-head">
+              <h3>Live Neural Activity</h3>
+              <span class="mono-meta">12 → 10 → 5</span>
+            </div>
+            <div class="canvas-frame neural-frame">
+              <canvas id="neural-canvas"></canvas>
+            </div>
+          </section>
+
+          <section class="panel-section">
+            <div class="section-head">
+              <h3>Genome Profile</h3>
+              <span id="micro-id-meta" class="mono-meta">#0</span>
+            </div>
+            <div id="micro-traits" class="trait-bars"></div>
+          </section>
+
+          <div class="micro-actions">
+            <button id="btn-solo-voice" class="action-btn">Solo Musical Voice</button>
+            <div class="action-row">
+              <button id="btn-send-parent-a" class="action-btn secondary">→ Gene Parent A</button>
+              <button id="btn-send-parent-b" class="action-btn secondary">→ Gene Parent B</button>
+            </div>
+          </div>
+        </div>
+      </aside>
+
+      <!-- Top-Right Popover: Procedural Audio Synthesizer Controls -->
+      <section id="audio-popover" class="floating-popover" aria-label="Procedural Audio Controls" aria-hidden="true">
+        <div class="popover-header">
+          <div>
+            <p class="eyebrow">PROCEDURAL SYNTH</p>
+            <h3>Abyssal Acoustics</h3>
+          </div>
+          <button id="btn-mute-audio" class="icon-btn compact">Mute</button>
+        </div>
+
+        <div class="canvas-frame wave-frame">
+          <canvas id="audio-wave-canvas"></canvas>
+        </div>
+
+        <div class="control-row">
+          <label for="audio-scale">Harmonic Scale</label>
+          <select id="audio-scale" class="instrument-select full">
+            <option value="lydian">Lydian · Luminous</option>
+            <option value="dorian">Dorian · Abyssal Trench</option>
+            <option value="pentatonic">Pentatonic · Thermal Bloom</option>
+            <option value="wholetone">Whole-Tone · Impressionist</option>
+          </select>
+        </div>
+
+        <div class="control-row">
+          <label for="audio-volume">Master Level <span id="audio-vol-readout" class="mono-meta">72%</span></label>
+          <input id="audio-volume" type="range" min="0" max="1" step="0.01" value="0.72" />
+        </div>
+
+        <div class="control-row">
+          <label for="audio-balance">Ambience ↔ Choir <span id="audio-bal-readout" class="mono-meta">78%</span></label>
+          <input id="audio-balance" type="range" min="0" max="1" step="0.01" value="0.78" />
+        </div>
+
+        <label class="toggle-line" for="audio-quantize">
+          <input id="audio-quantize" type="checkbox" checked />
+          <span>Harmonic pulse quantization</span>
+        </label>
+      </section>
+
+      <!-- Bottom-Center Floating Interactive Sandbox Tool Dock -->
+      <nav id="tool-dock" class="glass-dock" aria-label="Ecosystem interaction tools">
+        <button id="tool-stir" class="tool-btn active" data-tool="stir" title="Stir ocean currents (1)">
+          <span class="tool-key">1</span>
+          <span class="tool-name">Stir</span>
+        </button>
+        <button id="tool-nutrient" class="tool-btn" data-tool="nutrient" title="Scatter plankton nutrients (2)">
+          <span class="tool-key">2</span>
+          <span class="tool-name">Nutrients</span>
+        </button>
+        <button id="tool-thermal" class="tool-btn" data-tool="thermal" title="Warm plume / Alt or Right-click for Cold eddy (3)">
+          <span class="tool-key">3</span>
+          <span class="tool-name">Thermal</span>
+        </button>
+        <button id="tool-lure" class="tool-btn" data-tool="lure" title="Drop bioluminescent lure beacon (4)">
+          <span class="tool-key">4</span>
+          <span class="tool-name">Lure</span>
+        </button>
+        <button id="tool-shockwave" class="tool-btn" data-tool="shockwave" title="Emit radial pressure shockwave (5)">
+          <span class="tool-key">5</span>
+          <span class="tool-name">Shockwave</span>
+        </button>
+        <button id="tool-seed" class="tool-btn" data-tool="seed" title="Drop new organism into water (6)">
+          <span class="tool-key">6</span>
+          <span class="tool-name">Seed</span>
+        </button>
+        <span class="divider" aria-hidden="true"></span>
+        <button id="btn-reset-view" class="tool-btn subtle" title="Reset camera pan &amp; zoom (0)">
+          <span class="tool-key">0</span>
+          <span class="tool-name">Fit</span>
+        </button>
+      </nav>
+
+      <!-- Subtle Toast Notification & Cinematic Restore Pill -->
+      <div id="toast-banner" class="toast-banner" role="status" aria-live="polite"></div>
+      <button id="exit-cinematic" class="cinematic-exit" title="Restore Interface (H)">
+        Restore Controls · H
+      </button>
+
+      <!-- Gene Lab Splicer Workbench Modal -->
+      <div id="gene-lab-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="genelab-heading" aria-hidden="true">
+        <div class="gene-lab-card">
+          <div class="drawer-header">
+            <div>
+              <p class="eyebrow">GENETIC SYNTHESIS BENCH</p>
+              <h2 id="genelab-heading" class="drawer-title">Gene Lab &amp; Specimen Splicer</h2>
+            </div>
+            <button id="close-gene-lab" class="close-btn" aria-label="Close Gene Lab">×</button>
+          </div>
+
+          <div class="genelab-grid">
+            <div class="genelab-petri-col">
+              <div class="petri-wrap">
+                <canvas id="petri-canvas" width="248" height="248"></canvas>
+              </div>
+              <p id="hybrid-summary" class="hybrid-summary">Lumina-X · GRAZER · Crystalline FM</p>
+              <div class="action-row">
+                <button id="btn-release-one" class="action-btn primary">Release Hybrid (×1)</button>
+                <button id="btn-release-shoal" class="action-btn">Release Shoal (×5)</button>
+              </div>
+              <p id="gene-lab-status" class="gene-status">Live hybrid preview swimming in dish.</p>
+            </div>
+
+            <div class="genelab-controls-col">
+              <div class="parents-bar">
+                <div class="parent-slot">
+                  <span class="eyebrow">PARENT A</span>
+                  <div id="parent-a-label" class="parent-name">—</div>
+                  <button id="btn-pick-random-a" class="mini-btn">Sample Random</button>
+                </div>
+                <div class="parent-slot">
+                  <span class="eyebrow">PARENT B</span>
+                  <div id="parent-b-label" class="parent-name">—</div>
+                  <button id="btn-pick-random-b" class="mini-btn">Sample Random</button>
+                </div>
+              </div>
+
+              <div class="splice-sliders">
+                <div class="control-row">
+                  <label for="splice-balance">Crossover Balance (A ↔ B)</label>
+                  <input id="splice-balance" type="range" min="0" max="1" step="0.02" value="0.5" />
+                </div>
+                <div class="control-row">
+                  <label for="splice-mutation">Mutation Intensity</label>
+                  <input id="splice-mutation" type="range" min="0" max="0.8" step="0.02" value="0.22" />
+                </div>
+                <div class="action-row">
+                  <button id="btn-resplice" class="action-btn secondary">Re-Splice Crossover</button>
+                  <button id="btn-mutate-only" class="action-btn secondary">Mutate Hybrid</button>
+                </div>
+              </div>
+
+              <div id="gene-traits-list" class="gene-traits-list"></div>
+
+              <div class="specimen-io">
+                <div class="section-head">
+                  <h3>Specimen Card JSON</h3>
+                  <div class="io-btns">
+                    <button id="btn-export-specimen" class="mini-btn">Export</button>
+                    <button id="btn-import-specimen" class="mini-btn">Import</button>
+                  </div>
+                </div>
+                <textarea
+                  id="specimen-json-io"
+                  rows="3"
+                  placeholder="Export to capture this evolved genome, or paste a Specimen Card JSON here to import..."
+                ></textarea>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Crisp Onboarding Overlay over the Already-Live Ecosystem -->
+      <div id="onboarding-veil" class="onboarding-veil">
+        <div class="onboarding-card">
+          <p class="eyebrow">INTERACTIVE ARTIFICIAL LIFE · GPU FLUIDS · GENERATIVE AUDIO</p>
+          <h2 class="onboarding-title">ABYSSAL CHOIR</h2>
+          <p class="onboarding-copy">
+            Every creature swims inside a live Navier-Stokes fluid, thinks through an evolving neural network, and sings into a procedural underwater soundscape. Stir the currents, click any organism to inspect its firing brain, or splice new species in the Gene Lab.
+          </p>
+          <div class="onboarding-actions">
+            <button id="btn-enter-audio" class="enter-btn">Enter the Abyss · Enable Audio</button>
+            <button id="btn-enter-silent" class="silent-link">Enter silently</button>
+          </div>
+          <p class="onboarding-hints">
+            Drag to stir · Click organism for Microscope · Scroll to zoom · Space + drag to pan · H for Cinematic Mode
+          </p>
+        </div>
+      </div>
+    </main>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
