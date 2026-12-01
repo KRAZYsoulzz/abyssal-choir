@@ -1,4 +1,5 @@
 import { Ecosystem, Organism } from '../sim/ecosystem';
+import { AbyssalFloraField } from '../sim/flora';
 import { clamp, hslCss, Rng } from '../sim/math';
 import { ViewportCamera } from './camera';
 
@@ -19,7 +20,7 @@ export function drawOrganism(
   ctx: CanvasRenderingContext2D,
   org: Organism,
   time: number,
-  options?: { isSelected?: boolean; showSensory?: boolean }
+  options?: { isSelected?: boolean; showSensory?: boolean; isPiloted?: boolean }
 ): void {
   const g = org.genome;
   const spine = org.spine;
@@ -336,20 +337,72 @@ export function drawOrganism(
     ctx.fill();
   }
 
-  // 10. Microscope Tracked Target Reticle
+  // 9b. Colossal Abyssal Leviathan royal lantern ribbons & secondary pelagic wings
+  if (org.isLeviathan && segCount >= 8) {
+    const midIdx = Math.floor(segCount * 0.42);
+    const midNode = spine[midIdx]!;
+    const wingLen = baseRadius * 2.55;
+    const wingSweep = Math.sin(org.swimPhase - 1.2) * 0.35;
+
+    for (const side of [-1, 1] as const) {
+      const a0 = org.angle + side * (Math.PI * 0.64 + wingSweep * 0.3);
+      const a1 = org.angle + side * (Math.PI * 0.8 + wingSweep * 0.55);
+      const tipX = midNode.x + Math.cos(a1) * wingLen;
+      const tipY = midNode.y + Math.sin(a1) * wingLen;
+      const backNode = spine[Math.min(midIdx + 3, segCount - 1)]!;
+      const wGrad = ctx.createLinearGradient(midNode.x, midNode.y, tipX, tipY);
+      wGrad.addColorStop(0, hslCss(hue, 0.9, 0.64, 0.32 + glow * 0.22));
+      wGrad.addColorStop(1, hslCss(accentHue, 1.0, 0.78, 0.04));
+
+      ctx.fillStyle = wGrad;
+      ctx.strokeStyle = hslCss(accentHue, 0.95, 0.82, 0.38);
+      ctx.lineWidth = 1.1;
+      ctx.beginPath();
+      ctx.moveTo(midNode.x, midNode.y);
+      ctx.quadraticCurveTo(
+        midNode.x + Math.cos(a0) * wingLen * 0.7,
+        midNode.y + Math.sin(a0) * wingLen * 0.7,
+        tipX,
+        tipY
+      );
+      ctx.quadraticCurveTo(
+        (tipX + backNode.x) * 0.5,
+        (tipY + backNode.y) * 0.5,
+        backNode.x,
+        backNode.y
+      );
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Trailing luminous lantern pearls streaming from wing tips
+      for (let p = 1; p <= 4; p++) {
+        const px = tipX - Math.cos(org.angle) * p * 16 + Math.sin(time * 2.2 + p + side) * 6;
+        const py = tipY - Math.sin(org.angle) * p * 16 + Math.cos(time * 2.0 + p) * 6;
+        const pr = Math.max(1.4, (4.2 - p * 0.65) * (0.7 + 0.3 * Math.sin(time * 3.2 - p)));
+        ctx.fillStyle = hslCss(accentHue, 1.0, 0.88, (0.72 - p * 0.13) * (0.5 + glow * 0.5));
+        ctx.beginPath();
+        ctx.arc(px, py, pr, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  }
+
+  // 10. Microscope Tracked Target Reticle & Pilot Heading Chevron
   if (options?.isSelected) {
     const reticleR = baseRadius * 2.5 + 8 + Math.sin(time * 3.5) * 2;
     ctx.save();
     ctx.translate(head.x, head.y);
-    ctx.strokeStyle = 'rgba(186, 240, 255, 0.82)';
-    ctx.lineWidth = 1.25;
+    ctx.strokeStyle = options.isPiloted
+      ? 'rgba(248, 196, 114, 0.9)'
+      : 'rgba(186, 240, 255, 0.82)';
+    ctx.lineWidth = options.isPiloted ? 1.6 : 1.25;
     ctx.setLineDash([7, 6]);
     ctx.beginPath();
     ctx.arc(0, 0, reticleR, time * 0.35, time * 0.35 + Math.PI * 2);
     ctx.stroke();
     ctx.setLineDash([]);
 
-    // 4 crisp instrument ticks
     for (let k = 0; k < 4; k++) {
       const a = (k * Math.PI) / 2 + Math.PI / 4;
       ctx.beginPath();
@@ -357,7 +410,168 @@ export function drawOrganism(
       ctx.lineTo(Math.cos(a) * (reticleR + 5), Math.sin(a) * (reticleR + 5));
       ctx.stroke();
     }
+
+    if (options.isPiloted) {
+      // Forward steering chevron in Pilot Mode
+      ctx.rotate(org.angle);
+      const cx = reticleR + 12;
+      ctx.fillStyle = 'rgba(248, 196, 114, 0.92)';
+      ctx.beginPath();
+      ctx.moveTo(cx + 8, 0);
+      ctx.lineTo(cx - 3, -5.5);
+      ctx.lineTo(cx - 1, 0);
+      ctx.lineTo(cx - 3, 5.5);
+      ctx.closePath();
+      ctx.fill();
+    }
     ctx.restore();
+  }
+}
+
+function drawAbyssalFlora(
+  ctx: CanvasRenderingContext2D,
+  flora: AbyssalFloraField,
+  time: number
+): void {
+  const w = flora.worldWidth;
+  const h = flora.worldHeight;
+
+  // 1. Distant hazy seabed volcanic ridge
+  if (flora.ridgeBack.length > 1) {
+    ctx.beginPath();
+    ctx.moveTo(0, h);
+    for (let i = 0; i < flora.ridgeBack.length; i++) {
+      const pt = flora.ridgeBack[i]!;
+      ctx.lineTo(pt.x, pt.y);
+    }
+    ctx.lineTo(w, h);
+    ctx.closePath();
+    ctx.fillStyle = 'rgba(3, 13, 22, 0.56)';
+    ctx.fill();
+  }
+
+  // 2. Fluid-coupled swaying kelp fronds, lacy sea-fans & tube anemones
+  for (let p = 0; p < flora.plants.length; p++) {
+    const plant = flora.plants[p]!;
+    const nodes = plant.nodes;
+    if (nodes.length < 2) continue;
+
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(nodes[0]!.x, nodes[0]!.y);
+    for (let i = 1; i < nodes.length - 1; i++) {
+      const cur = nodes[i]!;
+      const next = nodes[i + 1]!;
+      ctx.quadraticCurveTo(cur.x, cur.y, (cur.x + next.x) * 0.5, (cur.y + next.y) * 0.5);
+    }
+    const tip = nodes[nodes.length - 1]!;
+    ctx.lineTo(tip.x, tip.y);
+
+    ctx.strokeStyle = hslCss(plant.hue, 0.65, 0.36, 0.45 + plant.glow * 0.28);
+    ctx.lineWidth = plant.thickness;
+    ctx.stroke();
+
+    if (plant.kind === 'kelp') {
+      // Translucent leaf blades along stem + glowing lantern bladder at tip
+      for (let i = 2; i < nodes.length - 1; i++) {
+        const cur = nodes[i]!;
+        const prev = nodes[i - 1]!;
+        const ang = Math.atan2(cur.y - prev.y, cur.x - prev.x);
+        const side = i % 2 === 0 ? 1 : -1;
+        const leafAng = ang + side * 0.72 + Math.sin(time * 1.9 + plant.phase + i) * 0.14;
+        const leafLen = 11 + (1 - i / nodes.length) * 9;
+        ctx.fillStyle = hslCss(plant.hue, 0.74, 0.48, 0.24 + plant.glow * 0.2);
+        ctx.beginPath();
+        ctx.moveTo(cur.x, cur.y);
+        ctx.quadraticCurveTo(
+          cur.x + Math.cos(leafAng - side * 0.28) * leafLen * 0.6,
+          cur.y + Math.sin(leafAng - side * 0.28) * leafLen * 0.6,
+          cur.x + Math.cos(leafAng) * leafLen,
+          cur.y + Math.sin(leafAng) * leafLen
+        );
+        ctx.quadraticCurveTo(
+          cur.x + Math.cos(leafAng + side * 0.28) * leafLen * 0.5,
+          cur.y + Math.sin(leafAng + side * 0.28) * leafLen * 0.5,
+          cur.x,
+          cur.y
+        );
+        ctx.fill();
+      }
+      // Glowing kelp bladder tip
+      const bulbR = 3.2 + plant.glow * 2.6;
+      const g = ctx.createRadialGradient(tip.x, tip.y, 0.5, tip.x, tip.y, bulbR * 3.2);
+      g.addColorStop(0, hslCss(plant.hue, 0.95, 0.84, 0.65 * plant.glow));
+      g.addColorStop(1, hslCss(plant.hue, 0.9, 0.5, 0));
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(tip.x, tip.y, bulbR * 3.2, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (plant.kind === 'anemone') {
+      // Luminous crown of swaying anemone tentacles
+      const pre = nodes[nodes.length - 2]!;
+      const baseAng = Math.atan2(tip.y - pre.y, tip.x - pre.x);
+      ctx.lineWidth = 1.05;
+      for (let t = -3; t <= 3; t++) {
+        const a = baseAng + t * 0.28 + Math.sin(time * 2.6 + plant.phase + t) * 0.12;
+        const len = 14 + (3 - Math.abs(t)) * 3.2;
+        const ex = tip.x + Math.cos(a) * len;
+        const ey = tip.y + Math.sin(a) * len;
+        ctx.strokeStyle = hslCss(plant.hue, 0.9, 0.7, 0.36 + plant.glow * 0.36);
+        ctx.beginPath();
+        ctx.moveTo(tip.x, tip.y);
+        ctx.lineTo(ex, ey);
+        ctx.stroke();
+
+        ctx.fillStyle = hslCss((plant.hue + 28) % 360, 1.0, 0.86, 0.5 + plant.glow * 0.45);
+        ctx.beginPath();
+        ctx.arc(ex, ey, 1.6 + plant.glow * 0.9, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    } else {
+      // Delicate lacy bioluminescent sea-fan branches
+      const pre = nodes[nodes.length - 2]!;
+      const baseAng = Math.atan2(tip.y - pre.y, tip.x - pre.x);
+      ctx.lineWidth = 1.0;
+      for (const branch of [-0.58, -0.22, 0.22, 0.58]) {
+        const a = baseAng + branch;
+        const bx = tip.x + Math.cos(a) * 18;
+        const by = tip.y + Math.sin(a) * 18;
+        ctx.strokeStyle = hslCss(plant.hue, 0.82, 0.56, 0.32 + plant.glow * 0.3);
+        ctx.beginPath();
+        ctx.moveTo(tip.x, tip.y);
+        ctx.lineTo(bx, by);
+        ctx.stroke();
+        for (const sub of [-0.35, 0.35]) {
+          const sx = bx + Math.cos(a + sub) * 9;
+          const sy = by + Math.sin(a + sub) * 9;
+          ctx.beginPath();
+          ctx.moveTo(bx, by);
+          ctx.lineTo(sx, sy);
+          ctx.stroke();
+          ctx.fillStyle = hslCss(plant.hue, 0.95, 0.8, 0.42 + plant.glow * 0.42);
+          ctx.beginPath();
+          ctx.arc(sx, sy, 1.4, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+    }
+  }
+
+  // 3. Foreground obsidian seafloor silhouette
+  if (flora.ridgeFront.length > 1) {
+    ctx.beginPath();
+    ctx.moveTo(0, h);
+    for (let i = 0; i < flora.ridgeFront.length; i++) {
+      const pt = flora.ridgeFront[i]!;
+      ctx.lineTo(pt.x, pt.y);
+    }
+    ctx.lineTo(w, h);
+    ctx.closePath();
+    ctx.fillStyle = 'rgba(2, 8, 15, 0.82)';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(105, 185, 210, 0.14)';
+    ctx.lineWidth = 1;
+    ctx.stroke();
   }
 }
 
@@ -394,7 +608,6 @@ function drawSensoryOverlay(ctx: CanvasRenderingContext2D, org: Organism, time: 
     ctx.stroke();
     ctx.setLineDash([]);
 
-    // Small diamond marker
     const s = 4 + Math.sin(time * 5) * 0.8;
     ctx.fillStyle = color;
     ctx.beginPath();
@@ -430,7 +643,7 @@ export class EcosystemOverlayRenderer {
     this.ctx = ctx;
 
     const rng = new Rng(884422);
-    for (let i = 0; i < 150; i++) {
+    for (let i = 0; i < 160; i++) {
       this.motes.push({
         x: rng.range(0, worldWidth),
         y: rng.range(0, worldHeight),
@@ -468,7 +681,6 @@ export class EcosystemOverlayRenderer {
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
 
     if (webglFallback) {
-      // Graceful Canvas2D deep-sea fallback if WebGL2 is unavailable
       const bg = ctx.createLinearGradient(0, 0, 0, h);
       bg.addColorStop(0, '#071a26');
       bg.addColorStop(1, '#02080f');
@@ -478,13 +690,15 @@ export class EcosystemOverlayRenderer {
       ctx.clearRect(0, 0, w, h);
     }
 
-    // Apply world-to-screen camera transform
     const scale = camera.getScale();
     ctx.translate(w * 0.5, h * 0.5);
     ctx.scale(scale, scale);
     ctx.translate(-camera.x, -camera.y);
 
-    // 1. Subtle thermal vent seafloor structures & rising shimmering bubbles
+    // 0. Abyssal seafloor ridges & fluid-coupled swaying kelp, sea-fans & tube anemones
+    drawAbyssalFlora(ctx, eco.flora, time);
+
+    // 1. Subtle thermal vent seafloor structures & rising shimmering glow
     for (let i = 0; i < eco.vents.length; i++) {
       const v = eco.vents[i]!;
       const pulse = 0.75 + 0.25 * Math.sin(time * 2.1 + i * 1.9);
@@ -503,7 +717,6 @@ export class EcosystemOverlayRenderer {
       ctx.arc(v.x, v.y, v.radius * 0.85, 0, Math.PI * 2);
       ctx.fill();
 
-      // Delicate vent aperture ring
       ctx.strokeStyle = isWarm ? 'rgba(255, 185, 118, 0.28)' : 'rgba(118, 210, 255, 0.28)';
       ctx.lineWidth = 1.1;
       ctx.beginPath();
@@ -575,7 +788,11 @@ export class EcosystemOverlayRenderer {
     }
 
     if (selectedOrg) {
-      drawOrganism(ctx, selectedOrg, time, { isSelected: true, showSensory: true });
+      drawOrganism(ctx, selectedOrg, time, {
+        isSelected: true,
+        showSensory: true,
+        isPiloted: eco.pilot.organismId === selectedOrg.id,
+      });
     }
 
     ctx.restore();

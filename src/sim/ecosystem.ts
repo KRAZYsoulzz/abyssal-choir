@@ -1,8 +1,10 @@
 import { BiomeId, BiomePreset, getBiomePreset, instantiateBiomeVents } from './biomes';
+import { AbyssalFloraField } from './flora';
 import { FluidField, ThermalVent } from './fluidField';
 import {
   cloneGenome,
   createArchetypeGenome,
+  createLeviathanGenome,
   crossoverGenomes,
   DietArchetype,
   geneticDistance,
@@ -41,6 +43,7 @@ export interface Organism {
   generation: number;
   genome: Genome;
   brain: NeuralNet;
+  isLeviathan: boolean;
 
   x: number;
   y: number;
@@ -96,6 +99,9 @@ export interface PopulationSample {
   speciesCount: number;
   avgNutrient: number;
   avgBrainActivity: number;
+  avgBodySize: number;
+  avgDiet: number;
+  choirSync: number;
   cladeCounts: Record<number, number>;
 }
 
@@ -109,7 +115,7 @@ export interface FieldNote {
 }
 
 export interface AudioTriggerEvent {
-  type: 'sing' | 'birth' | 'hunt' | 'feed';
+  type: 'sing' | 'birth' | 'hunt' | 'feed' | 'whale';
   organismId: number;
   cladeId: number;
   voice: MusicalVoice;
@@ -118,6 +124,16 @@ export interface AudioTriggerEvent {
   intensity: number; // 0..1
   pitchFactor: number; // 0..1 derived from size/hue/energy
 }
+
+export interface PilotControlState {
+  organismId: number | null;
+  steer: number; // -1..1
+  thrust: number; // 0..1
+  targetAngle: number | null; // optional touch-joystick / vector heading
+  singRequested: boolean;
+}
+
+export type OceanEventKind = 'plankton_rain' | 'jetstream' | 'choir_wave' | 'leviathan';
 
 export interface LureBeacon {
   id: number;
@@ -172,6 +188,7 @@ export class Ecosystem {
   public readonly worldWidth: number;
   public readonly worldHeight: number;
   public readonly fluid: FluidField;
+  public readonly flora: AbyssalFloraField;
   public readonly spatialHash: SpatialHash<Organism>;
   public readonly rng: Rng;
 
@@ -190,6 +207,16 @@ export class Ecosystem {
   public maxGeneration = 1;
   public totalBirths = 0;
   public totalDeaths = 0;
+  public choirSynchrony = 0;
+  public tiltX = 0;
+  public tiltY = 0;
+  public pilot: PilotControlState = {
+    organismId: null,
+    steer: 0,
+    thrust: 0,
+    targetAngle: null,
+    singRequested: false,
+  };
 
   public readonly maxPopulation = 260;
   public readonly minEcologicalFloor = 24;
@@ -208,6 +235,7 @@ export class Ecosystem {
     this.worldHeight = worldHeight;
     this.rng = new Rng(seed);
     this.fluid = new FluidField(worldWidth, worldHeight, 48, 28);
+    this.flora = new AbyssalFloraField(worldWidth, worldHeight);
     this.spatialHash = new SpatialHash<Organism>(worldWidth, worldHeight, 95);
     this.biome = getBiomePreset(biomeId);
     this.loadBiome(biomeId, seed);
@@ -221,6 +249,9 @@ export class Ecosystem {
     this.biome = getBiomePreset(biomeId);
     this.vents = instantiateBiomeVents(this.biome, this.worldWidth, this.worldHeight);
     this.fluid.reset(this.biome.baseNutrient);
+    const floraHue =
+      biomeId === 'thermal' ? 32 : biomeId === 'abyss' ? 204 : biomeId === 'reef' ? 168 : 182;
+    this.flora.generate((seed ?? Math.floor(Math.random() * 1e7)) + 17, floraHue);
     this.organisms = [];
     this.clades.clear();
     this.history = [];
@@ -229,6 +260,8 @@ export class Ecosystem {
     this.shockwaves = [];
     this.audioEvents = [];
     this.genusCounts.clear();
+    this.pilot.organismId = null;
+    this.choirSynchrony = 0;
 
     this.tick = 0;
     this.simTime = 0;
@@ -333,13 +366,14 @@ export class Ecosystem {
     x: number,
     y: number,
     generation: number,
-    initialEnergyRatio = 0.72
+    initialEnergyRatio = 0.72,
+    isLeviathan = false
   ): Organism {
     const id = this.nextOrgId++;
     const angle = this.rng.range(-Math.PI, Math.PI);
-    const maxEnergy = 115 + genome.bodySize * 68;
+    const maxEnergy = isLeviathan ? 620 : 115 + genome.bodySize * 68;
     const energy = maxEnergy * clamp(initialEnergyRatio, 0.25, 1.0);
-    const segLen = 5.5 + genome.bodySize * 4.2;
+    const segLen = isLeviathan ? 15.5 : 5.5 + genome.bodySize * 4.2;
     const spine: SpineNode[] = [];
     for (let i = 0; i < genome.segments; i++) {
       spine.push({
@@ -355,23 +389,24 @@ export class Ecosystem {
       generation,
       genome,
       brain: new NeuralNet(),
+      isLeviathan,
       x,
       y,
-      vx: Math.cos(angle) * 18,
-      vy: Math.sin(angle) * 18,
+      vx: Math.cos(angle) * (isLeviathan ? 24 : 18),
+      vy: Math.sin(angle) * (isLeviathan ? 24 : 18),
       angle,
       angularVel: 0,
       energy,
       maxEnergy,
       age: 0,
-      maxAge: 145 + genome.bodySize * 55 + this.rng.range(-20, 30),
+      maxAge: isLeviathan ? 540 : 145 + genome.bodySize * 55 + this.rng.range(-20, 30),
       offspringCount: 0,
       swimPhase: this.rng.range(0, Math.PI * 2),
       pacemakerPhase: this.rng.range(0, Math.PI * 2),
-      glow: 0.25,
-      singCooldown: this.rng.range(0.5, 2.5),
+      glow: isLeviathan ? 0.78 : 0.25,
+      singCooldown: isLeviathan ? 0.2 : this.rng.range(0.5, 2.5),
       biteCooldown: 0,
-      reproCooldown: 6,
+      reproCooldown: isLeviathan ? 45 : 6,
       eatFlash: 0,
       spine,
       sensed: {
@@ -406,6 +441,130 @@ export class Ecosystem {
       }
     }
     return org;
+  }
+
+  /**
+   * Summon a colossal, 14-segment glowing Abyssal Leviathan that emits
+   * deep whale-song formant calls and sweeping fluid wakes.
+   */
+  public summonLeviathan(x?: number, y?: number): Organism {
+    const g = createLeviathanGenome(this.rng);
+    const names = ['Cetos-Prime', 'Pelagios-Rex', 'Abysso-Vela', 'Nautilus-Aurelia', 'Siren-Prime'];
+    const name = this.rng.pick(names);
+    const clade = this.createClade(g, null, name);
+    const sx = clamp(x ?? this.rng.range(240, this.worldWidth - 240), 120, this.worldWidth - 120);
+    const sy = clamp(y ?? this.rng.range(180, this.worldHeight - 220), 120, this.worldHeight - 160);
+    const lev = this.spawnOrganism(g, clade, sx, sy, 1, 0.95, true);
+
+    const rgb = hslToRgb(g.hue, 0.95, 0.62);
+    this.fluid.addForce(sx, sy, Math.cos(lev.angle) * 140, Math.sin(lev.angle) * 140, 145, [
+      rgb[0] * 0.75,
+      rgb[1] * 0.75,
+      rgb[2] * 0.75,
+    ]);
+    this.audioEvents.push({
+      type: 'whale',
+      organismId: lev.id,
+      cladeId: lev.cladeId,
+      voice: 4,
+      nx: clamp(sx / this.worldWidth, 0, 1),
+      ny: clamp(sy / this.worldHeight, 0, 1),
+      intensity: 0.95,
+      pitchFactor: 0.3,
+    });
+    this.addFieldNote(
+      'event',
+      `Abyssal Leviathan ${clade.name} ascended from the hadal trench.`,
+      g.hue
+    );
+    return lev;
+  }
+
+  /**
+   * Immediately divide a tracked organism into a mutated daughter specimen.
+   */
+  public forceMitosis(organismId: number): Organism | null {
+    const org = this.getOrganismById(organismId);
+    if (!org) return null;
+    const childGenome = mutateGenome(
+      org.genome,
+      this.rng,
+      Math.max(0.22, this.biome.mutationRate * 1.4),
+      Math.max(0.28, this.biome.mutationStrength * 1.2)
+    );
+    org.energy = Math.max(org.maxEnergy * 0.45, org.energy * 0.65);
+    org.offspringCount++;
+    const clade = this.clades.get(org.cladeId) ?? this.createClade(childGenome, null);
+    const offsetAng = org.angle + Math.PI + this.rng.range(-0.5, 0.5);
+    const child = this.spawnOrganism(
+      childGenome,
+      clade,
+      clamp(org.x + Math.cos(offsetAng) * 24, 30, this.worldWidth - 30),
+      clamp(org.y + Math.sin(offsetAng) * 24, 30, this.worldHeight - 30),
+      org.generation + 1,
+      0.76,
+      false
+    );
+    const rgb = hslToRgb(childGenome.hue, 0.95, 0.62);
+    this.fluid.addForce(child.x, child.y, 0, -24, 58, [rgb[0] * 0.7, rgb[1] * 0.7, rgb[2] * 0.7]);
+    this.audioEvents.push({
+      type: 'birth',
+      organismId: child.id,
+      cladeId: child.cladeId,
+      voice: childGenome.musicalVoice,
+      nx: clamp(child.x / this.worldWidth, 0, 1),
+      ny: clamp(child.y / this.worldHeight, 0, 1),
+      intensity: 0.68,
+      pitchFactor: 0.75,
+    });
+    this.addFieldNote(
+      'hybrid',
+      `Induced mitosis on ${org.speciesName} #${org.id} — Gen ${child.generation} daughter spawned.`,
+      childGenome.hue
+    );
+    return child;
+  }
+
+  /** Set phone gyroscope tilt acceleration vector in [-1, 1]. */
+  public setTiltGravity(tx: number, ty: number): void {
+    this.tiltX = clamp(tx, -1, 1);
+    this.tiltY = clamp(ty, -1, 1);
+  }
+
+  /** Trigger dramatic ecological phenomena across the basin. */
+  public triggerOceanEvent(kind: OceanEventKind): void {
+    if (kind === 'plankton_rain') {
+      for (let i = 0; i < 14; i++) {
+        const x = this.rng.range(80, this.worldWidth - 80);
+        const y = this.rng.range(45, this.worldHeight * 0.42);
+        this.fluid.addNutrient(x, y, 0.72, 120);
+        this.fluid.addForce(x, y, this.rng.range(-25, 25), 95, 85, [0.1, 0.52, 0.45]);
+      }
+      this.addFieldNote('event', 'Marine Snowfall Bloom — rich golden-emerald plankton showers the basin.', 164);
+    } else if (kind === 'jetstream') {
+      const dir = this.rng.next() < 0.5 ? 1 : -1;
+      const bandY = this.rng.range(this.worldHeight * 0.28, this.worldHeight * 0.72);
+      for (let i = 0; i < 10; i++) {
+        const x = (i / 9) * (this.worldWidth - 160) + 80;
+        const waveY = bandY + Math.sin(i * 0.9) * 85;
+        this.fluid.addForce(x, waveY, dir * 240, Math.cos(i * 0.9) * 95, 115, [0.12, 0.44, 0.68]);
+      }
+      this.addFieldNote('event', 'Hadal Jetstream Surge — high-velocity shear current sweeps across the basin.', 198);
+    } else if (kind === 'choir_wave') {
+      // Phase-align creatures radially from center so a glowing musical ripple cascades outward!
+      const cx = this.worldWidth * 0.5;
+      const cy = this.worldHeight * 0.5;
+      for (let i = 0; i < this.organisms.length; i++) {
+        const o = this.organisms[i]!;
+        const dist = Math.hypot(o.x - cx, o.y - cy);
+        o.pacemakerPhase = -dist * 0.012;
+        o.glow = Math.min(1, o.glow + 0.55);
+        o.singCooldown = Math.min(o.singCooldown, dist * 0.0022);
+      }
+      this.addFieldNote('event', 'Bioluminescent Choir Cascade — organisms phase-locked into a harmonic wave.', 184);
+    } else if (kind === 'leviathan') {
+      this.summonLeviathan();
+    }
   }
 
   /**
@@ -586,7 +745,26 @@ export class Ecosystem {
       }
     }
 
-    // 2. Step Navier-Stokes fluid + nutrient/pheromone/temperature fields
+    // 2. Apply optional gyroscope phone-tilt current sloshing & step Navier-Stokes fluid
+    if (Math.abs(this.tiltX) > 0.04 || Math.abs(this.tiltY) > 0.04) {
+      const fx = this.tiltX * 155 * safeDt;
+      const fy = this.tiltY * 155 * safeDt;
+      for (let i = 0; i < this.fluid.size; i++) {
+        this.fluid.vx[i] = clamp(this.fluid.vx[i]! + fx, -360, 360);
+        this.fluid.vy[i] = clamp(this.fluid.vy[i]! + fy, -360, 360);
+      }
+      if (this.tick % 4 === 0) {
+        this.fluid.pushGpuSplat(
+          this.worldWidth * (0.5 - this.tiltX * 0.3),
+          this.worldHeight * (0.5 - this.tiltY * 0.3),
+          this.tiltX * 90,
+          this.tiltY * 90,
+          260,
+          [0.03, 0.14, 0.2]
+        );
+      }
+    }
+
     this.fluid.step(safeDt, {
       vorticityStrength: this.biome.vorticityStrength,
       velocityDamping: this.biome.velocityDamping,
@@ -595,6 +773,9 @@ export class Ecosystem {
       ambientSwirl: this.biome.ambientSwirl,
       time: this.simTime,
     });
+
+    // 2b. Step fluid-coupled seafloor kelp, sea-fans & anemones
+    this.flora.step(this.fluid, safeDt, this.simTime);
 
     // 3. Rebuild spatial hash
     this.spatialHash.clear();
@@ -674,6 +855,8 @@ export class Ecosystem {
       let nearestKin: Organism | null = null;
       let nearestKinDist = Infinity;
       let mateCandidate: Organism | null = null;
+      let kuramotoSinSum = 0;
+      let kuramotoCount = 0;
 
       for (let j = 0; j < neighbors.length; j++) {
         const other = neighbors[j]!;
@@ -683,17 +866,25 @@ export class Ecosystem {
         const dist = Math.hypot(dx, dy);
         if (dist < 0.001 || dist > g.sensorRange) continue;
 
+        const isSameClade = other.cladeId === org.cladeId;
+        if (isSameClade) {
+          // Kuramoto oscillator coupling: nearby kin synchronize their bioluminescent choir!
+          kuramotoSinSum += Math.sin(other.pacemakerPhase - org.pacemakerPhase);
+          kuramotoCount++;
+        }
+
         const relAngle = wrapAngle(Math.atan2(dy, dx) - org.angle);
         if (Math.abs(relAngle) > g.sensorFov) continue;
 
-        const isSameClade = other.cladeId === org.cladeId;
         const otherIsThreat =
           other.genome.diet > 0.56 &&
           other.genome.bodySize >= g.bodySize * 0.85 &&
-          !isSameClade;
+          !isSameClade &&
+          !org.isLeviathan;
         const otherIsPrey =
           g.diet > 0.42 &&
           !isSameClade &&
+          !other.isLeviathan &&
           other.genome.bodySize <= g.bodySize * 1.15 &&
           other.genome.diet < g.diet + 0.15;
 
@@ -718,6 +909,10 @@ export class Ecosystem {
         ) {
           mateCandidate = other;
         }
+      }
+
+      if (kuramotoCount > 0) {
+        org.pacemakerPhase += (kuramotoSinSum / kuramotoCount) * 1.45 * safeDt;
       }
 
       // Populate Microscope sensory telemetry
@@ -755,11 +950,29 @@ export class Ecosystem {
       inp[11] = Math.sin(org.pacemakerPhase);
 
       const out = org.brain.forward(g.weights, inp);
-      const thrustOut = (out[0]! + 1) * 0.5; // 0..1
-      const steerOut = out[1]!; // -1..1
-      const glowOut = (out[2]! + 1) * 0.5; // 0..1
-      const chemOut = (out[3]! + 1) * 0.5; // 0..1
+      let thrustOut = (out[0]! + 1) * 0.5; // 0..1
+      let steerOut = out[1]!; // -1..1
+      let glowOut = (out[2]! + 1) * 0.5; // 0..1
+      let chemOut = (out[3]! + 1) * 0.5; // 0..1
       const reproOut = (out[4]! + 1) * 0.5; // 0..1
+
+      // Direct Pilot Mode motor cortex override
+      const isPiloted = this.pilot.organismId === org.id;
+      if (isPiloted) {
+        if (this.pilot.targetAngle !== null) {
+          const diff = wrapAngle(this.pilot.targetAngle - org.angle);
+          steerOut = clamp(diff * 2.2, -1, 1);
+        } else {
+          steerOut = clamp(this.pilot.steer, -1, 1);
+        }
+        thrustOut = clamp(0.18 + this.pilot.thrust * 0.95, 0, 1.15);
+        if (this.pilot.singRequested) {
+          glowOut = 1.0;
+          chemOut = 1.0;
+          org.singCooldown = 0;
+          this.pilot.singRequested = false;
+        }
+      }
 
       brainActivityAccum +=
         (Math.abs(out[0]!) + Math.abs(out[1]!) + Math.abs(out[2]!) + Math.abs(out[3]!)) * 0.25;
@@ -768,21 +981,21 @@ export class Ecosystem {
       const thermalFactor = clamp(1 + localTemp * 0.35, 0.72, 1.42);
 
       // Steering & propulsion physics
-      const turnRate = (2.7 + g.finSpan * 1.15) / (0.65 + g.bodySize * 0.45);
+      const turnRate = (org.isLeviathan ? 1.35 : 2.7 + g.finSpan * 1.15) / (0.65 + g.bodySize * 0.45);
       org.angularVel = org.angularVel * 0.72 + steerOut * turnRate * 0.28;
-      org.angle = wrapAngle(org.angle + org.angularVel * safeDt * 2.2);
+      org.angle = wrapAngle(org.angle + org.angularVel * safeDt * (isPiloted ? 2.8 : 2.2));
 
       const thrustForce =
-        (42 + g.finLength * 56) * g.metabolism * thermalFactor * (0.28 + thrustOut * 0.92);
+        (42 + g.finLength * 56) * g.metabolism * thermalFactor * (0.28 + thrustOut * 0.92) * (isPiloted ? 1.25 : 1);
       const ax = Math.cos(org.angle) * thrustForce;
       const ay = Math.sin(org.angle) * thrustForce;
 
       // Fluid coupling + quadratic/linear water drag
-      const drag = Math.pow(0.955 - g.bodySize * 0.008, safeDt * 60);
+      const drag = Math.pow(0.955 - Math.min(0.025, g.bodySize * 0.008), safeDt * 60);
       org.vx = (org.vx + (ax + (fvx - org.vx) * 1.65) * safeDt) * drag;
       org.vy = (org.vy + (ay + (fvy - org.vy) * 1.65) * safeDt) * drag;
 
-      const maxSpeed = (98 + g.finLength * 42) * g.metabolism;
+      const maxSpeed = (98 + g.finLength * 42) * g.metabolism * (isPiloted ? 1.35 : 1);
       const curSpeed = Math.hypot(org.vx, org.vy);
       if (curSpeed > maxSpeed) {
         org.vx = (org.vx / curSpeed) * maxSpeed;
@@ -792,8 +1005,8 @@ export class Ecosystem {
       org.x += org.vx * safeDt;
       org.y += org.vy * safeDt;
 
-      // Soft cushioned abyssal basin boundary (turns gently inward rather than harsh wall bounce)
-      const margin = 44;
+      // Soft cushioned abyssal basin boundary
+      const margin = org.isLeviathan ? 72 : 44;
       if (org.x < margin) {
         org.vx += (margin - org.x) * 4.2 * safeDt;
         org.x = Math.max(12, org.x);
@@ -810,20 +1023,20 @@ export class Ecosystem {
       }
 
       // Advance undulating swim phase & update articulated spine IK
-      org.swimPhase += safeDt * (3.8 + thrustOut * 6.5 + curSpeed * 0.045);
+      org.swimPhase += safeDt * (org.isLeviathan ? 2.4 + thrustOut * 2.8 : 3.8 + thrustOut * 6.5 + curSpeed * 0.045);
       this.updateSpine(org);
 
-      // Inject subtle swim vortex & bioluminescent wake into GPU fluid
-      if (emitAudio && (this.tick + org.id) % 3 === 0) {
+      // Inject swim vortex & bioluminescent wake into GPU fluid
+      if (emitAudio && (org.isLeviathan || (this.tick + org.id) % 3 === 0)) {
         const tail = org.spine[org.spine.length - 1]!;
         const rgb = hslToRgb(g.hue, 0.92, 0.56);
-        const wakeGlow = (0.07 + org.glow * 0.3) * (0.65 + g.bodySize * 0.25);
+        const wakeGlow = (org.isLeviathan ? 0.24 : 0.07 + org.glow * 0.3) * (0.65 + Math.min(2.2, g.bodySize) * 0.25);
         this.fluid.pushGpuSplat(
           tail.x,
           tail.y,
-          -Math.cos(org.angle) * (16 + thrustOut * 30),
-          -Math.sin(org.angle) * (16 + thrustOut * 30),
-          22 + g.bodySize * 12,
+          -Math.cos(org.angle) * (org.isLeviathan ? 62 : 16 + thrustOut * 30),
+          -Math.sin(org.angle) * (org.isLeviathan ? 62 : 16 + thrustOut * 30),
+          org.isLeviathan ? 74 : 22 + g.bodySize * 12,
           [rgb[0] * wakeGlow, rgb[1] * wakeGlow, rgb[2] * wakeGlow]
         );
       }
@@ -832,18 +1045,20 @@ export class Ecosystem {
       const targetGlow = clamp(glowOut * 0.85 + org.eatFlash * 0.45, 0.08, 1);
       org.glow += (targetGlow - org.glow) * clamp(safeDt * 6.5, 0, 1);
 
-      if (glowOut > 0.72 && org.singCooldown <= 0) {
-        org.singCooldown = clamp(2.1 / g.pulseFreq + this.rng.range(0.4, 2.2), 0.9, 6.5);
-        org.glow = Math.min(1, org.glow + 0.35);
+      if ((glowOut > 0.72 || (org.isLeviathan && Math.sin(org.pacemakerPhase) > 0.92)) && org.singCooldown <= 0) {
+        org.singCooldown = org.isLeviathan
+          ? this.rng.range(6.5, 11.5)
+          : clamp(2.1 / g.pulseFreq + this.rng.range(0.4, 2.2), 0.9, 6.5);
+        org.glow = Math.min(1, org.glow + 0.38);
         if (emitAudio && this.audioEvents.length < 24) {
           this.audioEvents.push({
-            type: 'sing',
+            type: org.isLeviathan ? 'whale' : 'sing',
             organismId: org.id,
             cladeId: org.cladeId,
-            voice: g.musicalVoice,
+            voice: org.isLeviathan ? 4 : g.musicalVoice,
             nx: clamp(org.x / this.worldWidth, 0, 1),
             ny: clamp(org.y / this.worldHeight, 0, 1),
-            intensity: clamp(0.32 + glowOut * 0.55, 0.2, 1),
+            intensity: org.isLeviathan ? 0.92 : clamp(0.32 + glowOut * 0.55, 0.2, 1),
             pitchFactor: clamp(1 - (g.bodySize - 0.65) / 1.5, 0, 1),
           });
         }
@@ -1058,7 +1273,7 @@ export class Ecosystem {
 
   private updateSpine(org: Organism): void {
     const spine = org.spine;
-    const segLen = 5.2 + org.genome.bodySize * 4.0;
+    const segLen = org.isLeviathan ? 15.5 : 5.2 + org.genome.bodySize * 4.0;
     spine[0]!.x = org.x;
     spine[0]!.y = org.y;
 
@@ -1089,16 +1304,28 @@ export class Ecosystem {
     let grazers = 0;
     let omnivores = 0;
     let predators = 0;
+    let sizeSum = 0;
+    let dietSum = 0;
+    let cosPhaseSum = 0;
+    let sinPhaseSum = 0;
     const cladeCounts: Record<number, number> = {};
 
-    for (let i = 0; i < this.organisms.length; i++) {
+    const n = this.organisms.length;
+    for (let i = 0; i < n; i++) {
       const o = this.organisms[i]!;
       const arch = getDietArchetype(o.genome.diet);
       if (arch === 'grazer') grazers++;
       else if (arch === 'omnivore') omnivores++;
       else predators++;
+      sizeSum += o.genome.bodySize;
+      dietSum += o.genome.diet;
+      cosPhaseSum += Math.cos(o.pacemakerPhase);
+      sinPhaseSum += Math.sin(o.pacemakerPhase);
       cladeCounts[o.cladeId] = (cladeCounts[o.cladeId] ?? 0) + 1;
     }
+
+    // Kuramoto global choir synchrony order parameter R in [0, 1]
+    this.choirSynchrony = n > 0 ? Math.hypot(cosPhaseSum, sinPhaseSum) / n : 0;
 
     let activeSpecies = 0;
     for (const c of this.clades.values()) {
@@ -1108,13 +1335,16 @@ export class Ecosystem {
     this.history.push({
       tick: this.tick,
       time: this.simTime,
-      total: this.organisms.length,
+      total: n,
       grazers,
       omnivores,
       predators,
       speciesCount: activeSpecies,
       avgNutrient: this.fluid.averageNutrient,
       avgBrainActivity,
+      avgBodySize: n > 0 ? sizeSum / n : 1,
+      avgDiet: n > 0 ? dietSum / n : 0.3,
+      choirSync: this.choirSynchrony,
       cladeCounts,
     });
     if (this.history.length > 160) {

@@ -379,7 +379,7 @@ export class FluidWebGLRenderer {
     }
   }
 
-  public resize(width: number, height: number, dpr = Math.min(window.devicePixelRatio || 1, 2)): void {
+  public resize(width: number, height: number, dpr = Math.min(window.devicePixelRatio || 1, 1.25)): void {
     const w = Math.max(1, Math.floor(width * dpr));
     const h = Math.max(1, Math.floor(height * dpr));
     if (this.canvas.width !== w || this.canvas.height !== h) {

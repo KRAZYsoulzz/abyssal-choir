@@ -157,3 +157,58 @@ describe('Ecosystem Ecological Soak Tests', () => {
     }
   }, 30000);
 });
+
+describe('Abyssal Choir 2.0 Features (Flora, Leviathan, Pilot, Mitosis, Events)', () => {
+  it('couples AbyssalFloraField smoothly to live fluid surges with strictly finite geometry', () => {
+    const eco = new Ecosystem(1600, 960, 'tidepool', 777);
+    expect(eco.flora.plants.length).toBeGreaterThanOrEqual(20);
+    eco.triggerOceanEvent('jetstream');
+    eco.setTiltGravity(0.75, -0.35);
+
+    for (let t = 0; t < 90; t++) {
+      eco.step(1 / 30, false);
+    }
+
+    for (const plant of eco.flora.plants) {
+      for (const node of plant.nodes) {
+        expect(Number.isFinite(node.x)).toBe(true);
+        expect(Number.isFinite(node.y)).toBe(true);
+        expect(node.y).toBeLessThanOrEqual(eco.worldHeight);
+      }
+    }
+  });
+
+  it('summons 12-15 segment Leviathans with whale song, supports Force Mitosis, Pilot override, and Ocean Events', () => {
+    const eco = new Ecosystem(1600, 960, 'reef', 5150);
+    const beforeCount = eco.organisms.length;
+
+    const lev = eco.summonLeviathan(800, 480);
+    expect(lev.isLeviathan).toBe(true);
+    expect(lev.spine.length).toBeGreaterThanOrEqual(12);
+    expect(lev.genome.musicalVoice).toBe(4);
+    expect(eco.audioEvents.some((e) => e.type === 'whale')).toBe(true);
+
+    const daughter = eco.forceMitosis(eco.organisms[0]!.id);
+    expect(daughter).not.toBeNull();
+    expect(daughter!.generation).toBe(2);
+    expect(eco.organisms.length).toBe(beforeCount + 2);
+
+    // Pilot mode direct steering & singing
+    eco.pilot.organismId = lev.id;
+    eco.pilot.targetAngle = 0;
+    eco.pilot.thrust = 1.0;
+    eco.pilot.singRequested = true;
+    for (let i = 0; i < 30; i++) {
+      eco.step(1 / 30, true);
+    }
+    expect(eco.pilot.singRequested).toBe(false);
+
+    // Choir Wave & Plankton Rain
+    eco.triggerOceanEvent('plankton_rain');
+    eco.triggerOceanEvent('choir_wave');
+    eco.step(1 / 30, true);
+    expect(eco.choirSynchrony).toBeGreaterThanOrEqual(0);
+    expect(eco.choirSynchrony).toBeLessThanOrEqual(1);
+    expect(eco.history[eco.history.length - 1]!.avgBodySize).toBeGreaterThan(0.5);
+  });
+});

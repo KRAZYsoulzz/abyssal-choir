@@ -116,6 +116,29 @@
 
           <section class="panel-section">
             <div class="section-head">
+              <h3>Trait Drift &amp; Choir Sync</h3>
+              <span id="sync-meta" class="mono-meta">KURAMOTO</span>
+            </div>
+            <div class="canvas-frame">
+              <canvas id="drift-canvas"></canvas>
+            </div>
+          </section>
+
+          <section class="panel-section">
+            <div class="section-head">
+              <h3>Abyssal Phenomena</h3>
+              <span class="mono-meta">TRIGGER</span>
+            </div>
+            <div class="event-grid">
+              <button id="evt-plankton" class="mini-event-btn" data-event="plankton_rain">Plankton Rain</button>
+              <button id="evt-jetstream" class="mini-event-btn" data-event="jetstream">Jetstream</button>
+              <button id="evt-choir" class="mini-event-btn" data-event="choir_wave">Choir Wave</button>
+              <button id="evt-leviathan" class="mini-event-btn accent" data-event="leviathan">Summon Leviathan</button>
+            </div>
+          </section>
+
+          <section class="panel-section">
+            <div class="section-head">
               <h3>Naturalist Field Notes</h3>
               <span class="mono-meta">LIVE LOG</span>
             </div>
@@ -184,6 +207,10 @@
           </section>
 
           <div class="micro-actions">
+            <div class="action-row">
+              <button id="btn-pilot-org" class="action-btn primary">Pilot Organism</button>
+              <button id="btn-force-mitosis" class="action-btn">Force Mitosis</button>
+            </div>
             <button id="btn-solo-voice" class="action-btn">Solo Musical Voice</button>
             <div class="action-row">
               <button id="btn-send-parent-a" class="action-btn secondary">→ Gene Parent A</button>
@@ -193,11 +220,11 @@
         </div>
       </aside>
 
-      <!-- Top-Right Popover: Procedural Audio Synthesizer Controls -->
-      <section id="audio-popover" class="floating-popover" aria-label="Procedural Audio Controls" aria-hidden="true">
+      <!-- Top-Right Popover: Procedural Audio Synthesizer & Capture Studio -->
+      <section id="audio-popover" class="floating-popover" aria-label="Procedural Audio and Capture Controls" aria-hidden="true">
         <div class="popover-header">
           <div>
-            <p class="eyebrow">PROCEDURAL SYNTH</p>
+            <p class="eyebrow">PROCEDURAL SYNTH &amp; STUDIO</p>
             <h3>Abyssal Acoustics</h3>
           </div>
           <button id="btn-mute-audio" class="icon-btn compact">Mute</button>
@@ -231,6 +258,14 @@
           <input id="audio-quantize" type="checkbox" checked />
           <span>Harmonic pulse quantization</span>
         </label>
+
+        <div class="studio-divider"></div>
+
+        <div class="action-row">
+          <button id="btn-record-clip" class="action-btn secondary">● Record Clip</button>
+          <button id="btn-snapshot-png" class="action-btn secondary">Snapshot PNG</button>
+        </div>
+        <button id="btn-tilt-gyro" class="action-btn secondary">Enable Phone Tilt Currents</button>
       </section>
 
       <!-- Bottom-Center Floating Interactive Sandbox Tool Dock -->
@@ -259,12 +294,24 @@
           <span class="tool-key">6</span>
           <span class="tool-name">Seed</span>
         </button>
+        <button id="tool-leviathan" class="tool-btn" data-tool="leviathan" title="Summon colossal whale-song Leviathan (7)">
+          <span class="tool-key">7</span>
+          <span class="tool-name">Leviathan</span>
+        </button>
         <span class="divider" aria-hidden="true"></span>
         <button id="btn-reset-view" class="tool-btn subtle" title="Reset camera pan &amp; zoom (0)">
           <span class="tool-key">0</span>
           <span class="tool-name">Fit</span>
         </button>
       </nav>
+
+      <!-- Pilot Mode Floating Pill HUD -->
+      <div id="pilot-hud" class="pilot-hud" aria-live="polite">
+        <span class="pilot-dot"></span>
+        <span id="pilot-hud-label">PILOTING · Drag or WASD to swim</span>
+        <button id="btn-pilot-sing" class="pilot-btn">Pulse Sing</button>
+        <button id="btn-pilot-exit" class="pilot-btn subtle">Exit</button>
+      </div>
 
       <!-- Subtle Toast Notification & Cinematic Restore Pill -->
       <div id="toast-banner" class="toast-banner" role="status" aria-live="polite"></div>

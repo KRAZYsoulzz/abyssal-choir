@@ -61,8 +61,8 @@ export function drawPhylogenyTree(canvas: HTMLCanvasElement, eco: Ecosystem): vo
     visible = ordered.filter((c) => keep.has(c.id));
   }
 
-  const padL = 12;
-  const padR = 82;
+  const padL = 10;
+  const padR = 98;
   const padY = 16;
   const maxTick = Math.max(120, eco.tick);
   const usableW = Math.max(40, width - padL - padR);
@@ -266,6 +266,74 @@ export function drawPopulationChart(canvas: HTMLCanvasElement, eco: Ecosystem): 
   ctx.textAlign = 'right';
   ctx.fillStyle = 'rgba(165, 204, 218, 0.65)';
   ctx.fillText(`PEAK ${maxPop}`, width - padX, height - 1);
+
+  ctx.restore();
+}
+
+/**
+ * Renders live evolutionary drift sparklines:
+ * Avg Body Size (cyan), Avg Predation Diet (amber), and Kuramoto Choir Synchrony (seafoam).
+ */
+export function drawTraitDriftChart(canvas: HTMLCanvasElement, eco: Ecosystem): void {
+  const rect = canvas.getBoundingClientRect();
+  const width = Math.max(220, rect.width || 276);
+  const height = Math.max(76, rect.height || 82);
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+  if (canvas.width !== Math.floor(width * dpr) || canvas.height !== Math.floor(height * dpr)) {
+    canvas.width = Math.floor(width * dpr);
+    canvas.height = Math.floor(height * dpr);
+  }
+
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+
+  ctx.save();
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, width, height);
+
+  const hist = eco.history;
+  if (hist.length < 2) {
+    ctx.restore();
+    return;
+  }
+
+  const padX = 4;
+  const padT = 8;
+  const padB = 16;
+  const plotW = width - padX * 2;
+  const plotH = height - padT - padB;
+  const xAt = (i: number) => padX + (i / (hist.length - 1)) * plotW;
+
+  const drawCurve = (valFn: (i: number) => number, color: string) => {
+    ctx.beginPath();
+    for (let i = 0; i < hist.length; i++) {
+      const x = xAt(i);
+      const y = padT + plotH - clamp(valFn(i), 0, 1) * plotH;
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
+  };
+
+  drawCurve((i) => (hist[i]!.avgBodySize - 0.65) / 1.4, 'rgba(92, 225, 230, 0.9)');
+  drawCurve((i) => hist[i]!.avgDiet, 'rgba(244, 178, 96, 0.9)');
+  drawCurve((i) => hist[i]!.choirSync, 'rgba(104, 232, 182, 0.92)');
+
+  ctx.font = '500 8.5px "JetBrains Mono", monospace';
+  ctx.textBaseline = 'bottom';
+  ctx.textAlign = 'left';
+  ctx.fillStyle = 'rgba(92, 225, 230, 0.88)';
+  ctx.fillText('SIZE', padX, height - 1);
+  ctx.fillStyle = 'rgba(244, 178, 96, 0.9)';
+  ctx.fillText('DIET', padX + 38, height - 1);
+  ctx.fillStyle = 'rgba(104, 232, 182, 0.92)';
+  ctx.fillText('SYNC', padX + 76, height - 1);
+  ctx.textAlign = 'right';
+  ctx.fillStyle = 'rgba(165, 204, 218, 0.72)';
+  ctx.fillText(`${Math.round(eco.choirSynchrony * 100)}% CHOIR`, width - padX, height - 1);
 
   ctx.restore();
 }

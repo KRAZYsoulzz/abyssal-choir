@@ -258,6 +258,7 @@ export class GeneLabController {
       generation: this.getHybridGen(),
       genome: cloneGenome(g),
       brain: new NeuralNet(),
+      isLeviathan: g.bodySize >= 2.35,
       x: cx,
       y: cy,
       vx: 0,

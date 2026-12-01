@@ -2,21 +2,21 @@ import { clamp, hueDistance, lerp, Rng } from './math';
 import { NN_HIDDEN_COUNT, NN_INPUT_COUNT, NN_WEIGHT_COUNT } from './neuralNet';
 
 export type BodyPattern = 0 | 1 | 2 | 3; // 0: pulsing nodes, 1: ribs/stripes, 2: dorsal spine, 3: trailing filaments
-export type MusicalVoice = 0 | 1 | 2 | 3; // 0: FM chime, 1: Karplus pluck, 2: abyssal cello/sub, 3: harmonic bell
+export type MusicalVoice = 0 | 1 | 2 | 3 | 4; // 0: FM chime, 1: Karplus pluck, 2: abyssal cello/sub, 3: harmonic bell, 4: leviathan whale song
 export type DietArchetype = 'grazer' | 'omnivore' | 'predator';
 
 export interface Genome {
-  /** Body radius scale: 0.65 (tiny) .. 2.1 (leviathan) */
+  /** Body radius scale: 0.65 (tiny) .. 3.2 (leviathan) */
   bodySize: number;
-  /** Articulated body segments: 3 .. 10 */
+  /** Articulated body segments: 3 .. 15 */
   segments: number;
-  /** Tail / propulsion fin length: 0.35 .. 1.8 */
+  /** Tail / propulsion fin length: 0.35 .. 1.9 */
   finLength: number;
-  /** Lateral fins / cilia span: 0.3 .. 1.6 */
+  /** Lateral fins / cilia span: 0.3 .. 1.9 */
   finSpan: number;
   /** 0 = pure plankton grazer, 0.5 = omnivore, 1 = apex predator */
   diet: number;
-  /** Sensory range in world units: 75 .. 230 */
+  /** Sensory range in world units: 75 .. 260 */
   sensorRange: number;
   /** Sensory half-angle FOV in radians: 0.65 .. 2.4 */
   sensorFov: number;
@@ -26,11 +26,11 @@ export interface Genome {
   accentHueOffset: number;
   /** Bioluminescent organ pattern */
   pattern: BodyPattern;
-  /** Metabolic pace: 0.65 (slow glider) .. 1.45 (fast burst) */
+  /** Metabolic pace: 0.55 (leviathan/glider) .. 1.45 (fast burst) */
   metabolism: number;
-  /** Internal pacemaker frequency in Hz: 0.45 .. 3.0 */
+  /** Internal pacemaker frequency in Hz: 0.3 .. 3.0 */
   pulseFreq: number;
-  /** Musical voice timbre (0..3) */
+  /** Musical voice timbre (0..4) */
   musicalVoice: MusicalVoice;
   /** Flat neural network synaptic weights (length NN_WEIGHT_COUNT = 185) */
   weights: Float32Array;
@@ -49,6 +49,7 @@ export const VOICE_NAMES: Record<MusicalVoice, string> = {
   1: 'Plucked Harp',
   2: 'Abyssal Cello',
   3: 'Harmonic Bell',
+  4: 'Leviathan Song',
 };
 
 export function getDietArchetype(diet: number): DietArchetype {
@@ -223,6 +224,30 @@ export function createArchetypeGenome(
 }
 
 /**
+ * Create a rare, colossal 14-segment Abyssal Leviathan genome — a serene
+ * filter-feeding / pelagic giant with trailing lantern ribbons and deep whale song.
+ */
+export function createLeviathanGenome(rng: Rng): Genome {
+  const diet = rng.range(0.32, 0.58);
+  return {
+    bodySize: rng.range(2.45, 2.95),
+    segments: rng.int(12, 15),
+    finLength: rng.range(1.5, 1.85),
+    finSpan: rng.range(1.55, 1.88),
+    diet,
+    sensorRange: rng.range(215, 255),
+    sensorFov: rng.range(1.5, 2.1),
+    hue: rng.pick([184, 198, 42, 162, 214]),
+    accentHueOffset: rng.range(-38, 38),
+    pattern: rng.pick([0, 2, 3] as const),
+    metabolism: rng.range(0.58, 0.74),
+    pulseFreq: rng.range(0.32, 0.56),
+    musicalVoice: 4,
+    weights: createSeededWeights(rng, diet),
+  };
+}
+
+/**
  * Blend + uniform genetic crossover between two parent genomes.
  * `balance` in [0, 1]: 0 favors parent A, 1 favors parent B, 0.5 is even mix.
  */
@@ -384,19 +409,19 @@ export function parseSpecimenCard(raw: string): {
     speciesName: typeof data.speciesName === 'string' && data.speciesName.trim() ? data.speciesName.trim() : 'Imported-I',
     generation: Math.max(1, Math.round(Number(data.generation) || 1)),
     genome: {
-      bodySize: clamp(Number(g.bodySize) || 1, 0.65, 2.1),
-      segments: clamp(Math.round(Number(g.segments) || 5), 3, 10),
-      finLength: clamp(Number(g.finLength) || 1, 0.35, 1.8),
-      finSpan: clamp(Number(g.finSpan) || 1, 0.3, 1.6),
+      bodySize: clamp(Number(g.bodySize) || 1, 0.65, 3.2),
+      segments: clamp(Math.round(Number(g.segments) || 5), 3, 15),
+      finLength: clamp(Number(g.finLength) || 1, 0.35, 1.9),
+      finSpan: clamp(Number(g.finSpan) || 1, 0.3, 1.9),
       diet: clamp(Number(g.diet) || 0.2, 0, 1),
-      sensorRange: clamp(Number(g.sensorRange) || 140, 75, 230),
+      sensorRange: clamp(Number(g.sensorRange) || 140, 75, 260),
       sensorFov: clamp(Number(g.sensorFov) || 1.5, 0.65, 2.4),
       hue: (((Number(g.hue) || 185) % 360) + 360) % 360,
       accentHueOffset: clamp(Number(g.accentHueOffset) || 20, -75, 75),
       pattern: clamp(Math.round(Number(g.pattern) || 0), 0, 3) as BodyPattern,
-      metabolism: clamp(Number(g.metabolism) || 1, 0.65, 1.45),
-      pulseFreq: clamp(Number(g.pulseFreq) || 1.2, 0.45, 3.0),
-      musicalVoice: clamp(Math.round(Number(g.musicalVoice) || 0), 0, 3) as MusicalVoice,
+      metabolism: clamp(Number(g.metabolism) || 1, 0.55, 1.45),
+      pulseFreq: clamp(Number(g.pulseFreq) || 1.2, 0.3, 3.0),
+      musicalVoice: clamp(Math.round(Number(g.musicalVoice) || 0), 0, 4) as MusicalVoice,
       weights,
     },
   };

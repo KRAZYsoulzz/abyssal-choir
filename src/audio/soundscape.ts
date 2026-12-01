@@ -27,6 +27,7 @@ export class AbyssalSoundscape {
   private dryBus: GainNode | null = null;
   private wetBus: GainNode | null = null;
   private analyser: AnalyserNode | null = null;
+  private mediaDest: MediaStreamAudioDestinationNode | null = null;
 
   private oceanFilter: BiquadFilterNode | null = null;
   private oceanGain: GainNode | null = null;
@@ -40,13 +41,17 @@ export class AbyssalSoundscape {
   private choirBalance = 0.78;
   private scale: ScaleName = 'lydian';
   private rootMidi = 50; // D3
+  private chordOffset = 0;
+  private chordIndex = 0;
+  private lastChordShift = 0;
   private quantize = true;
   private soloOrganismId: number | null = null;
 
   private activeVoices = 0;
-  private readonly maxVoices = 12;
+  private readonly maxVoices = 14;
   private lastNoteTime = 0;
   private waveformData = new Uint8Array(128);
+  private spectrumData = new Uint8Array(128);
 
   public isEnabled(): boolean {
     return this.enabled && !this.muted;
@@ -156,10 +161,16 @@ export class AbyssalSoundscape {
     this.analyser.fftSize = 256;
     this.analyser.smoothingTimeConstant = 0.82;
     this.waveformData = new Uint8Array(this.analyser.frequencyBinCount);
+    this.spectrumData = new Uint8Array(this.analyser.frequencyBinCount);
 
     comp.connect(this.masterGain);
     this.masterGain.connect(this.analyser);
     this.analyser.connect(ctx.destination);
+
+    if (typeof ctx.createMediaStreamDestination === 'function') {
+      this.mediaDest = ctx.createMediaStreamDestination();
+      this.masterGain.connect(this.mediaDest);
+    }
 
     // Sub-mix buses
     this.choirGain = ctx.createGain();
@@ -316,6 +327,24 @@ export class AbyssalSoundscape {
     if (this.droneGain) {
       this.droneGain.gain.setTargetAtTime(0.045 + clamp(avgGlow, 0, 1) * 0.045, now, 0.4);
     }
+
+    // Gentle 4-chord cinematic ambient harmonic progression every ~22 seconds
+    if (now - this.lastChordShift > 22) {
+      this.lastChordShift = now;
+      const prog =
+        this.scale === 'dorian'
+          ? [0, 3, 7, 5]
+          : this.scale === 'wholetone'
+          ? [0, 4, 8, 2]
+          : [0, 7, 9, 5];
+      this.chordIndex = (this.chordIndex + 1) % prog.length;
+      this.chordOffset = prog[this.chordIndex]!;
+      if (this.droneOscA && this.droneOscB) {
+        const base = this.rootMidi - 12 + this.chordOffset;
+        this.droneOscA.frequency.setTargetAtTime(midiToFreq(base), now, 2.2);
+        this.droneOscB.frequency.setTargetAtTime(midiToFreq(base + 7), now, 2.2);
+      }
+    }
   }
 
   /**
@@ -328,19 +357,17 @@ export class AbyssalSoundscape {
     }
 
     const now = this.ctx.currentTime;
-    // Process at most 3 notes per frame to maintain serene musical spacing
     const limit = Math.min(events.length, 3);
     for (let i = 0; i < limit; i++) {
       const ev = events[i]!;
       const isSoloTarget = this.soloOrganismId === null || this.soloOrganismId === ev.organismId;
-      if (this.activeVoices >= this.maxVoices) break;
+      if (this.activeVoices >= this.maxVoices && ev.voice !== 4) break;
 
-      // Minimum inter-note spacing (except soloed creature)
-      const minGap = isSoloTarget && this.soloOrganismId !== null ? 0.06 : 0.11;
+      const minGap = ev.voice === 4 ? 0.02 : isSoloTarget && this.soloOrganismId !== null ? 0.06 : 0.11;
       if (now - this.lastNoteTime < minGap) continue;
       this.lastNoteTime = now;
 
-      const startTime = this.quantize ? this.quantizeTime(now) : now + 0.01;
+      const startTime = this.quantize && ev.voice !== 4 ? this.quantizeTime(now) : now + 0.01;
       const gainScale =
         this.soloOrganismId === null ? 1.0 : isSoloTarget ? 1.35 : 0.14;
 
@@ -350,7 +377,6 @@ export class AbyssalSoundscape {
   }
 
   private quantizeTime(now: number): number {
-    // Soft 8th-note grid at ~76 BPM (step = 0.394s / 2 = 0.197s)
     const grid = 0.197;
     const next = Math.ceil((now + 0.015) / grid) * grid;
     return Math.min(next, now + 0.22);
@@ -376,27 +402,28 @@ export class AbyssalSoundscape {
     pan.connect(this.dryBus!);
     pan.connect(this.wetBus!);
 
-    const amp = clamp(ev.intensity * 0.14 * gainScale, 0.01, 0.24);
+    const amp = clamp(ev.intensity * 0.14 * gainScale, 0.01, 0.26);
     this.activeVoices++;
 
     let duration = 1.8;
     if (ev.voice === 0) {
-      // Crystalline FM Chime (Grazers)
       const freq = this.pickScaleFrequency(ev.pitchFactor, 1);
       duration = 1.9;
       this.playFmChime(ctx, depthFilter, startTime, freq, amp, duration);
     } else if (ev.voice === 1) {
-      // Karplus-Strong Plucked Underwater Harp (Swimmers)
       const freq = this.pickScaleFrequency(ev.pitchFactor, 0);
       duration = 1.65;
       this.playKarplusPluck(ctx, depthFilter, startTime, freq, amp * 1.15, duration);
     } else if (ev.voice === 2) {
-      // Resonant Abyssal Cello / Sub-Pulse (Predators)
       const freq = this.pickScaleFrequency(ev.pitchFactor * 0.65, -1);
       duration = 2.4;
       this.playAbyssalCello(ctx, depthFilter, startTime, freq, amp * 1.25, duration);
+    } else if (ev.voice === 4) {
+      // Colossal Abyssal Leviathan Formant Whale Song
+      const freq = midiToFreq(this.rootMidi - 12 + this.chordOffset);
+      duration = 4.2;
+      this.playWhaleSong(ctx, depthFilter, startTime, freq, amp * 1.45, duration);
     } else {
-      // Shimmering Harmonic Bell (Signalers)
       const freq = this.pickScaleFrequency(ev.pitchFactor, 1);
       duration = 2.5;
       this.playHarmonicBell(ctx, depthFilter, startTime, freq, amp * 0.95, duration);
@@ -587,10 +614,80 @@ export class AbyssalSoundscape {
     this.playFmChime(ctx, pan, t, freq, 0.09, 1.1);
   }
 
-  /** Returns live time-domain waveform bytes (0..255) for the Audio popover oscilloscope. */
+  /** Haunting resonant formant-gliding whale call for Abyssal Leviathans. */
+  private playWhaleSong(
+    ctx: AudioContext,
+    dest: AudioNode,
+    t: number,
+    baseFreq: number,
+    amp: number,
+    dur: number
+  ): void {
+    const osc1 = ctx.createOscillator();
+    const osc2 = ctx.createOscillator();
+    const vibrato = ctx.createOscillator();
+    const vibGain = ctx.createGain();
+    const formant = ctx.createBiquadFilter();
+    const env = ctx.createGain();
+
+    osc1.type = 'sawtooth';
+    osc2.type = 'sine';
+    const fStart = baseFreq * 1.5;
+    const fPeak = baseFreq * 2.25;
+    const fEnd = baseFreq * 1.12;
+
+    osc1.frequency.setValueAtTime(fStart, t);
+    osc1.frequency.exponentialRampToValueAtTime(fPeak, t + dur * 0.34);
+    osc1.frequency.exponentialRampToValueAtTime(fEnd, t + dur * 0.94);
+
+    osc2.frequency.setValueAtTime(fStart * 0.5, t);
+    osc2.frequency.exponentialRampToValueAtTime(fPeak * 0.5, t + dur * 0.34);
+    osc2.frequency.exponentialRampToValueAtTime(fEnd * 0.5, t + dur * 0.94);
+
+    vibrato.frequency.setValueAtTime(3.6, t);
+    vibGain.gain.setValueAtTime(fStart * 0.018, t);
+    vibrato.connect(vibGain);
+    vibGain.connect(osc1.frequency);
+
+    formant.type = 'bandpass';
+    formant.Q.value = 3.8;
+    formant.frequency.setValueAtTime(320, t);
+    formant.frequency.exponentialRampToValueAtTime(760, t + dur * 0.38);
+    formant.frequency.exponentialRampToValueAtTime(240, t + dur);
+
+    env.gain.setValueAtTime(0.0001, t);
+    env.gain.linearRampToValueAtTime(amp, t + dur * 0.24);
+    env.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+
+    osc1.connect(formant);
+    osc2.connect(formant);
+    formant.connect(env);
+    env.connect(dest);
+
+    osc1.start(t);
+    osc2.start(t);
+    vibrato.start(t);
+    osc1.stop(t + dur + 0.08);
+    osc2.stop(t + dur + 0.08);
+    vibrato.stop(t + dur + 0.08);
+  }
+
+  /** Returns live time-domain waveform bytes (0..255) for the Audio oscilloscope. */
   public getWaveform(): Uint8Array | null {
     if (!this.analyser || !this.enabled || this.muted) return null;
     this.analyser.getByteTimeDomainData(this.waveformData);
     return this.waveformData;
+  }
+
+  /** Returns live FFT frequency spectrum bytes (0..255) for the Audio spectrum visualizer. */
+  public getSpectrum(): Uint8Array | null {
+    if (!this.analyser || !this.enabled || this.muted) return null;
+    this.analyser.getByteFrequencyData(this.spectrumData);
+    return this.spectrumData;
+  }
+
+  /** Returns MediaStream containing live synthesized stereo audio for MediaRecorder clips. */
+  public getAudioStream(): MediaStream | null {
+    return this.mediaDest?.stream ?? null;
   }
 }

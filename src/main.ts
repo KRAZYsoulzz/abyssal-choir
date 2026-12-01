@@ -3,14 +3,19 @@ import { ViewportCamera } from './render/camera';
 import { FluidWebGLRenderer } from './render/fluidWebGL';
 import { EcosystemOverlayRenderer } from './render/organismRenderer';
 import { BIOME_PRESETS, BiomeId, ScaleName } from './sim/biomes';
-import { Ecosystem, Organism } from './sim/ecosystem';
+import { Ecosystem, OceanEventKind, Organism } from './sim/ecosystem';
 import { createArchetypeGenome, getDietArchetype, VOICE_NAMES } from './sim/genome';
 import { clamp, hslCss } from './sim/math';
 import { GeneLabController } from './ui/geneLab';
 import { drawNeuralNetwork } from './ui/neuralCanvas';
-import { drawPhylogenyTree, drawPopulationChart } from './ui/phylogenyCanvas';
+import { drawPhylogenyTree, drawPopulationChart, drawTraitDriftChart } from './ui/phylogenyCanvas';
+import { AbyssalRecorder } from './ui/recorder';
 
-type ToolMode = 'stir' | 'nutrient' | 'thermal' | 'lure' | 'shockwave' | 'seed';
+type ToolMode = 'stir' | 'nutrient' | 'thermal' | 'lure' | 'shockwave' | 'seed' | 'leviathan';
+
+interface DeviceOrientationEventiOS extends DeviceOrientationEvent {
+  requestPermission?: () => Promise<'granted' | 'denied'>;
+}
 
 class AbyssalApp {
   private readonly eco: Ecosystem;
@@ -19,12 +24,14 @@ class AbyssalApp {
   private readonly overlayRenderer: EcosystemOverlayRenderer;
   private readonly sound: AbyssalSoundscape;
   private readonly geneLab: GeneLabController;
+  private readonly recorder: AbyssalRecorder;
 
   private readonly fluidCanvas: HTMLCanvasElement;
   private readonly ecoCanvas: HTMLCanvasElement;
   private readonly neuralCanvas: HTMLCanvasElement;
   private readonly phylogenyCanvas: HTMLCanvasElement;
   private readonly populationCanvas: HTMLCanvasElement;
+  private readonly driftCanvas: HTMLCanvasElement;
   private readonly audioWaveCanvas: HTMLCanvasElement;
 
   private activeTool: ToolMode = 'stir';
@@ -34,8 +41,12 @@ class AbyssalApp {
   private microscopeOpen = false;
   private audioOpen = false;
   private cinematicMode = false;
+  private gyroEnabled = false;
 
-  // Pointer & pan interaction state
+  // Multi-touch pointer & pinch-zoom interaction state
+  private activePointers = new Map<number, { x: number; y: number }>();
+  private lastPinchDist: number | null = null;
+  private lastPinchCenter: { x: number; y: number } | null = null;
   private pointerDown = false;
   private isPanning = false;
   private spaceHeld = false;
@@ -44,6 +55,9 @@ class AbyssalApp {
   private lastScreenY = 0;
   private dragDistance = 0;
   private lastBrushAudioTime = 0;
+
+  // Keyboard pilot controls
+  private heldKeys = new Set<string>();
 
   // Frame loop timing & UI refresh throttling
   private lastFrameTs = performance.now();
@@ -58,6 +72,7 @@ class AbyssalApp {
     this.neuralCanvas = document.getElementById('neural-canvas') as HTMLCanvasElement;
     this.phylogenyCanvas = document.getElementById('phylogeny-canvas') as HTMLCanvasElement;
     this.populationCanvas = document.getElementById('population-canvas') as HTMLCanvasElement;
+    this.driftCanvas = document.getElementById('drift-canvas') as HTMLCanvasElement;
     this.audioWaveCanvas = document.getElementById('audio-wave-canvas') as HTMLCanvasElement;
 
     this.eco = new Ecosystem(1600, 960, 'tidepool', 20261130);
@@ -70,6 +85,7 @@ class AbyssalApp {
     );
     this.sound = new AbyssalSoundscape();
     this.sound.setScale(this.eco.biome.defaultScale);
+    this.recorder = new AbyssalRecorder();
 
     this.geneLab = new GeneLabController(this.eco, {
       onRelease: (genome, count, label) => {
@@ -79,7 +95,7 @@ class AbyssalApp {
         for (let i = 0; i < count; i++) {
           const ox = clamp(cx + (Math.random() - 0.5) * 140, 60, this.eco.worldWidth - 60);
           const oy = clamp(cy + (Math.random() - 0.5) * 110, 60, this.eco.worldHeight - 60);
-          lastOrg = this.eco.releaseCustomOrganism(genome, ox, oy, count > 1 ? `${label}` : label);
+          lastOrg = this.eco.releaseCustomOrganism(genome, ox, oy, label);
         }
         this.sound.playDroplet(cx / this.eco.worldWidth, 0.72);
         this.showToast(`Released ${count}× ${label} into basin`);
@@ -108,18 +124,32 @@ class AbyssalApp {
         maxGeneration: this.eco.maxGeneration,
         biome: this.eco.biome.id,
         selectedOrganismId: this.selectedOrganismId,
+        pilotedOrganismId: this.eco.pilot.organismId,
         audioInitialized: this.sound.isInitialized(),
         fps: Math.round(this.fpsSmooth),
         kineticEnergy: this.eco.fluid.totalKineticEnergy,
+        choirSynchrony: this.eco.choirSynchrony,
+        floraCount: this.eco.flora.plants.length,
+        leviathanCount: this.eco.organisms.filter((o) => o.isLeviathan).length,
       }),
       selectFirstOrganism: () => {
         const org = this.eco.organisms[0];
         if (org) this.selectOrganism(org, true);
         return org?.id ?? null;
       },
+      summonLeviathan: () => {
+        const lev = this.eco.summonLeviathan(this.eco.worldWidth * 0.52, this.eco.worldHeight * 0.45);
+        return lev.id;
+      },
     };
 
     requestAnimationFrame((ts) => this.loop(ts));
+  }
+
+  private haptic(ms = 16): void {
+    if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+      navigator.vibrate(ms);
+    }
   }
 
   private populateBiomeSelect(): void {
@@ -131,11 +161,9 @@ class AbyssalApp {
   }
 
   private bindUI(): void {
-    // Onboarding veil
     const veil = document.getElementById('onboarding-veil')!;
     const dismissVeil = async (enableAudio: boolean) => {
       veil.classList.add('dismissed');
-      // Gently seed a welcoming bioluminescent swirl on entry
       this.eco.stirCurrent(this.eco.worldWidth * 0.45, this.eco.worldHeight * 0.52, 16, -9);
       this.eco.stirCurrent(this.eco.worldWidth * 0.56, this.eco.worldHeight * 0.48, -14, 11);
       if (enableAudio) {
@@ -154,22 +182,38 @@ class AbyssalApp {
       void dismissVeil(false);
     });
 
-    // Biome selector
     const biomeSel = document.getElementById('biome-select') as HTMLSelectElement;
     biomeSel.addEventListener('change', () => {
       this.switchBiome(biomeSel.value as BiomeId);
     });
 
-    // Speed controls
-    const speedBtns = document.querySelectorAll<HTMLButtonElement>('[data-speed]');
-    speedBtns.forEach((btn) => {
+    document.querySelectorAll<HTMLButtonElement>('[data-speed]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        const speed = Number(btn.dataset.speed ?? '1');
-        this.setSpeed(speed);
+        this.setSpeed(Number(btn.dataset.speed ?? '1'));
       });
     });
 
-    // Panel toggles
+    // Abyssal Phenomena event triggers
+    document.querySelectorAll<HTMLButtonElement>('[data-event]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const kind = btn.dataset.event as OceanEventKind;
+        this.eco.triggerOceanEvent(kind);
+        this.haptic(22);
+        if (kind === 'choir_wave') {
+          this.sound.playDroplet(0.5, 0.85);
+          this.showToast('Bioluminescent Choir Cascade triggered');
+        } else if (kind === 'jetstream') {
+          this.sound.playShockwave(0.5);
+          this.showToast('Hadal Jetstream Surge unleashed');
+        } else if (kind === 'plankton_rain') {
+          this.sound.playDroplet(0.5, 0.55);
+          this.showToast('Marine Snowfall Bloom drifting down');
+        } else if (kind === 'leviathan') {
+          this.showToast('Abyssal Leviathan ascended from the trench');
+        }
+      });
+    });
+
     document.getElementById('toggle-evolution')?.addEventListener('click', () => {
       this.setEvolutionOpen(!this.evolutionOpen);
     });
@@ -202,20 +246,48 @@ class AbyssalApp {
     });
 
     document.getElementById('btn-reset-view')?.addEventListener('click', () => {
+      this.exitPilotMode();
       this.releaseMicroscope(false);
       this.camera.resetView();
       this.showToast('Camera reset to full basin');
     });
 
-    // Tool dock buttons
-    const toolBtns = document.querySelectorAll<HTMLButtonElement>('[data-tool]');
-    toolBtns.forEach((btn) => {
+    document.querySelectorAll<HTMLButtonElement>('[data-tool]').forEach((btn) => {
       btn.addEventListener('click', () => {
         this.setTool(btn.dataset.tool as ToolMode);
       });
     });
 
-    // Microscope actions
+    // Microscope actions: Pilot, Force Mitosis, Solo Voice, Gene Lab transfer
+    document.getElementById('btn-pilot-org')?.addEventListener('click', () => {
+      if (this.selectedOrganismId === null) return;
+      if (this.eco.pilot.organismId === this.selectedOrganismId) {
+        this.exitPilotMode();
+      } else {
+        this.enterPilotMode(this.selectedOrganismId);
+      }
+    });
+
+    document.getElementById('btn-pilot-sing')?.addEventListener('click', () => {
+      if (this.eco.pilot.organismId !== null) {
+        this.eco.pilot.singRequested = true;
+        this.haptic(14);
+      }
+    });
+
+    document.getElementById('btn-pilot-exit')?.addEventListener('click', () => {
+      this.exitPilotMode();
+    });
+
+    document.getElementById('btn-force-mitosis')?.addEventListener('click', () => {
+      if (this.selectedOrganismId === null) return;
+      const child = this.eco.forceMitosis(this.selectedOrganismId);
+      if (child) {
+        this.haptic(18);
+        this.showToast(`Mitosis complete · Gen ${child.generation} daughter spawned`);
+      }
+    });
+
     document.getElementById('btn-solo-voice')?.addEventListener('click', () => {
       if (this.selectedOrganismId === null) return;
       const currentSolo = this.sound.getSoloOrganismId();
@@ -244,12 +316,14 @@ class AbyssalApp {
       this.geneLab.open();
     });
 
-    // Audio popover controls
+    // Audio & Studio controls
     const scaleSel = document.getElementById('audio-scale') as HTMLSelectElement;
     const volSlider = document.getElementById('audio-volume') as HTMLInputElement;
     const balSlider = document.getElementById('audio-balance') as HTMLInputElement;
     const quantCheck = document.getElementById('audio-quantize') as HTMLInputElement;
     const muteBtn = document.getElementById('btn-mute-audio')!;
+    const recBtn = document.getElementById('btn-record-clip')!;
+    const gyroBtn = document.getElementById('btn-tilt-gyro')!;
 
     scaleSel.addEventListener('change', () => {
       this.sound.setScale(scaleSel.value as ScaleName);
@@ -277,6 +351,123 @@ class AbyssalApp {
       muteBtn.textContent = this.sound.isMuted() ? 'Unmute' : 'Mute';
       muteBtn.classList.toggle('active', this.sound.isMuted());
     });
+
+    document.getElementById('btn-snapshot-png')?.addEventListener('click', () => {
+      this.recorder.captureSnapshot(this.fluidCanvas, this.ecoCanvas);
+      this.showToast('Saved high-res PNG snapshot');
+    });
+
+    recBtn.addEventListener('click', async () => {
+      if (this.recorder.isRecording()) {
+        this.recorder.stopRecording();
+        recBtn.classList.remove('recording');
+        recBtn.textContent = '● Record Clip';
+        this.showToast('Saved recorded video + audio clip');
+      } else {
+        if (!this.sound.isInitialized()) await this.sound.enable();
+        const started = this.recorder.startRecording(
+          this.fluidCanvas,
+          this.ecoCanvas,
+          this.sound.getAudioStream()
+        );
+        if (started) {
+          recBtn.classList.add('recording');
+          recBtn.textContent = '■ Stop Recording';
+          this.showToast('Recording live video + procedural audio...');
+        } else {
+          this.showToast('Recording not supported in this browser');
+        }
+      }
+    });
+
+    gyroBtn.addEventListener('click', async () => {
+      await this.toggleGyroTilt(gyroBtn);
+    });
+  }
+
+  private async toggleGyroTilt(btn: HTMLElement): Promise<void> {
+    if (this.gyroEnabled) {
+      this.gyroEnabled = false;
+      this.eco.setTiltGravity(0, 0);
+      btn.classList.remove('active');
+      btn.textContent = 'Enable Phone Tilt Currents';
+      this.showToast('Phone tilt currents disabled');
+      return;
+    }
+
+    if (typeof window === 'undefined' || !('DeviceOrientationEvent' in window)) {
+      this.showToast('Gyroscope unavailable on this device');
+      return;
+    }
+
+    const DOE = DeviceOrientationEvent as unknown as DeviceOrientationEventiOS;
+    if (typeof DOE.requestPermission === 'function') {
+      try {
+        const res = await DOE.requestPermission();
+        if (res !== 'granted') {
+          this.showToast('Motion sensor permission denied');
+          return;
+        }
+      } catch {
+        this.showToast('Motion sensor request blocked');
+        return;
+      }
+    }
+
+    this.gyroEnabled = true;
+    btn.classList.add('active');
+    btn.textContent = 'Tilt Currents Active · Tap to Stop';
+    this.showToast('Tilt your phone to slosh the ocean currents');
+    window.addEventListener('deviceorientation', this.handleDeviceOrientation);
+  }
+
+  private handleDeviceOrientation = (e: DeviceOrientationEvent): void => {
+    if (!this.gyroEnabled) return;
+    const gamma = e.gamma ?? 0; // left-right tilt (-90..90)
+    const beta = (e.beta ?? 45) - 42; // forward-back around natural holding angle
+    const tx = clamp(gamma / 36, -1, 1);
+    const ty = clamp(beta / 36, -1, 1);
+    this.eco.setTiltGravity(tx, ty);
+  };
+
+  private enterPilotMode(organismId: number): void {
+    const org = this.eco.getOrganismById(organismId);
+    if (!org) return;
+    this.eco.pilot.organismId = organismId;
+    this.eco.pilot.steer = 0;
+    this.eco.pilot.thrust = 0.45;
+    this.eco.pilot.targetAngle = null;
+    this.camera.focusOn(org.x, org.y, Math.max(this.camera.targetZoom, 2.25));
+    document.getElementById('pilot-hud')?.classList.add('visible');
+    document.getElementById('pilot-hud-label')!.textContent = `PILOTING ${org.speciesName.toUpperCase()} · Drag/WASD`;
+    this.syncPilotButton();
+    // On narrow mobile screens, fold drawer so full ocean is playable while piloting
+    if (window.innerWidth <= 680) {
+      document.getElementById('microscope-drawer')?.classList.remove('open');
+      this.microscopeOpen = false;
+    }
+    this.haptic(20);
+    this.showToast(`Piloting ${org.speciesName} — drag or WASD to swim, Space to sing!`);
+  }
+
+  private exitPilotMode(): void {
+    if (this.eco.pilot.organismId === null) return;
+    this.eco.pilot.organismId = null;
+    this.eco.pilot.steer = 0;
+    this.eco.pilot.thrust = 0;
+    this.eco.pilot.targetAngle = null;
+    document.getElementById('pilot-hud')?.classList.remove('visible');
+    this.syncPilotButton();
+  }
+
+  private syncPilotButton(): void {
+    const btn = document.getElementById('btn-pilot-org');
+    if (!btn) return;
+    const isPiloted =
+      this.selectedOrganismId !== null &&
+      this.eco.pilot.organismId === this.selectedOrganismId;
+    btn.classList.toggle('active', isPiloted);
+    btn.textContent = isPiloted ? 'Exit Pilot Mode' : 'Pilot Organism';
   }
 
   private bindCanvasInteraction(): void {
@@ -286,13 +477,26 @@ class AbyssalApp {
 
     canvas.addEventListener('pointerdown', (e) => {
       canvas.setPointerCapture(e.pointerId);
+      this.activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+      // Two-finger pinch-to-zoom & pan on touch screens
+      if (this.activePointers.size === 2) {
+        const pts = Array.from(this.activePointers.values());
+        this.lastPinchDist = Math.hypot(pts[1]!.x - pts[0]!.x, pts[1]!.y - pts[0]!.y);
+        this.lastPinchCenter = {
+          x: (pts[0]!.x + pts[1]!.x) * 0.5,
+          y: (pts[0]!.y + pts[1]!.y) * 0.5,
+        };
+        this.pointerDown = false;
+        return;
+      }
+
       this.pointerDown = true;
       this.pointerButton = e.button;
       this.lastScreenX = e.clientX;
       this.lastScreenY = e.clientY;
       this.dragDistance = 0;
 
-      // Close audio popover when interacting with ocean
       if (this.audioOpen) this.setAudioOpen(false);
 
       if (e.button === 1 || this.spaceHeld) {
@@ -301,14 +505,27 @@ class AbyssalApp {
         return;
       }
 
+      // If in Pilot Mode, pointer guides the piloted organism directly!
+      if (this.eco.pilot.organismId !== null) {
+        const org = this.eco.getOrganismById(this.eco.pilot.organismId);
+        if (org) {
+          const world = this.camera.screenToWorld(e.clientX, e.clientY);
+          this.eco.pilot.targetAngle = Math.atan2(world.y - org.y, world.x - org.x);
+          this.eco.pilot.thrust = 1.0;
+          return;
+        }
+      }
+
       const world = this.camera.screenToWorld(e.clientX, e.clientY);
       if (this.activeTool === 'lure') {
         this.eco.addLure(world.x, world.y, 178 + Math.random() * 28);
         this.sound.playDroplet(world.x / this.eco.worldWidth, 0.82);
+        this.haptic(14);
         this.showToast('Bioluminescent lure deployed');
       } else if (this.activeTool === 'shockwave') {
         this.eco.triggerShockwave(world.x, world.y);
         this.sound.playShockwave(world.x / this.eco.worldWidth);
+        this.haptic(28);
       } else if (this.activeTool === 'seed') {
         const arch = (['grazer', 'swimmer', 'predator', 'signaler'] as const)[
           Math.floor(Math.random() * 4)
@@ -316,11 +533,43 @@ class AbyssalApp {
         const g = createArchetypeGenome(this.eco.rng, arch);
         const org = this.eco.releaseCustomOrganism(g, world.x, world.y);
         this.sound.playDroplet(world.x / this.eco.worldWidth, 0.52);
+        this.haptic(12);
         this.showToast(`Seeded ${org.speciesName} (${arch})`);
+      } else if (this.activeTool === 'leviathan') {
+        const lev = this.eco.summonLeviathan(world.x, world.y);
+        this.haptic(34);
+        this.showToast(`Summoned Abyssal Leviathan ${lev.speciesName}`);
       }
     });
 
     canvas.addEventListener('pointermove', (e) => {
+      if (this.activePointers.has(e.pointerId)) {
+        this.activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      }
+
+      // Two-finger pinch-to-zoom & smooth two-finger pan
+      if (this.activePointers.size === 2) {
+        const pts = Array.from(this.activePointers.values());
+        const dist = Math.hypot(pts[1]!.x - pts[0]!.x, pts[1]!.y - pts[0]!.y);
+        const center = {
+          x: (pts[0]!.x + pts[1]!.x) * 0.5,
+          y: (pts[0]!.y + pts[1]!.y) * 0.5,
+        };
+        if (this.lastPinchDist && this.lastPinchCenter && dist > 12) {
+          this.selectedOrganismId = null;
+          this.exitPilotMode();
+          const factor = clamp(dist / this.lastPinchDist, 0.82, 1.22);
+          this.camera.zoomAtScreenPoint(center.x, center.y, factor);
+          this.camera.panByScreenDelta(
+            center.x - this.lastPinchCenter.x,
+            center.y - this.lastPinchCenter.y
+          );
+        }
+        this.lastPinchDist = dist;
+        this.lastPinchCenter = center;
+        return;
+      }
+
       if (!this.pointerDown) return;
       const dx = e.clientX - this.lastScreenX;
       const dy = e.clientY - this.lastScreenY;
@@ -330,8 +579,20 @@ class AbyssalApp {
 
       if (this.isPanning) {
         this.selectedOrganismId = null;
+        this.exitPilotMode();
         this.camera.panByScreenDelta(dx, dy);
         return;
+      }
+
+      // Pilot drag steering toward finger/cursor
+      if (this.eco.pilot.organismId !== null) {
+        const org = this.eco.getOrganismById(this.eco.pilot.organismId);
+        if (org) {
+          const world = this.camera.screenToWorld(e.clientX, e.clientY);
+          this.eco.pilot.targetAngle = Math.atan2(world.y - org.y, world.x - org.x);
+          this.eco.pilot.thrust = 1.0;
+          return;
+        }
       }
 
       const world = this.camera.screenToWorld(e.clientX, e.clientY);
@@ -352,8 +613,24 @@ class AbyssalApp {
     });
 
     const endPointer = (e: PointerEvent) => {
+      this.activePointers.delete(e.pointerId);
+      if (this.activePointers.size < 2) {
+        this.lastPinchDist = null;
+        this.lastPinchCenter = null;
+      }
+
       if (!this.pointerDown) return;
       this.pointerDown = false;
+
+      if (this.eco.pilot.organismId !== null) {
+        this.eco.pilot.targetAngle = null;
+        this.eco.pilot.thrust = 0.35;
+        if (this.dragDistance < 8) {
+          this.eco.pilot.singRequested = true;
+        }
+        return;
+      }
+
       if (this.isPanning) {
         this.isPanning = false;
         canvas.classList.remove('panning');
@@ -362,15 +639,16 @@ class AbyssalApp {
 
       const world = this.camera.screenToWorld(e.clientX, e.clientY);
 
-      // Single short click inspects an organism under cursor in Microscope Mode!
       if (
-        this.dragDistance < 7 &&
+        this.dragDistance < 8 &&
         this.activeTool !== 'lure' &&
         this.activeTool !== 'shockwave' &&
-        this.activeTool !== 'seed'
+        this.activeTool !== 'seed' &&
+        this.activeTool !== 'leviathan'
       ) {
-        const hit = this.eco.findOrganismNear(world.x, world.y, 38 / Math.max(1, this.camera.zoom * 0.7));
+        const hit = this.eco.findOrganismNear(world.x, world.y, 42 / Math.max(1, this.camera.zoom * 0.7));
         if (hit) {
+          this.haptic(12);
           this.selectOrganism(hit, true);
         } else if (this.activeTool === 'nutrient') {
           this.eco.scatterNutrients(world.x, world.y);
@@ -404,20 +682,37 @@ class AbyssalApp {
         return;
       }
 
+      const k = e.key.toLowerCase();
+      this.heldKeys.add(k);
+
+      // Pilot Mode keyboard steering & singing
+      if (this.eco.pilot.organismId !== null) {
+        if (e.code === 'Space') {
+          e.preventDefault();
+          this.eco.pilot.singRequested = true;
+          return;
+        }
+        if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) {
+          e.preventDefault();
+          return;
+        }
+      }
+
       if (e.code === 'Space') {
         this.spaceHeld = true;
         this.ecoCanvas.classList.add('panning');
         return;
       }
 
-      const k = e.key.toLowerCase();
       if (k === '1') this.setTool('stir');
       else if (k === '2') this.setTool('nutrient');
       else if (k === '3') this.setTool('thermal');
       else if (k === '4') this.setTool('lure');
       else if (k === '5') this.setTool('shockwave');
       else if (k === '6') this.setTool('seed');
+      else if (k === '7') this.setTool('leviathan');
       else if (k === '0') {
+        this.exitPilotMode();
         this.releaseMicroscope(false);
         this.camera.resetView();
       } else if (k === 'p') {
@@ -434,7 +729,8 @@ class AbyssalApp {
       } else if (k === 'h') {
         this.setCinematicMode(!this.cinematicMode);
       } else if (k === 'escape') {
-        if (this.cinematicMode) this.setCinematicMode(false);
+        if (this.eco.pilot.organismId !== null) this.exitPilotMode();
+        else if (this.cinematicMode) this.setCinematicMode(false);
         else if (this.geneLab.getIsOpen()) this.geneLab.close();
         else if (this.audioOpen) this.setAudioOpen(false);
         else if (this.microscopeOpen) this.releaseMicroscope();
@@ -442,6 +738,7 @@ class AbyssalApp {
     });
 
     window.addEventListener('keyup', (e) => {
+      this.heldKeys.delete(e.key.toLowerCase());
       if (e.code === 'Space') {
         this.spaceHeld = false;
         if (!this.isPanning) this.ecoCanvas.classList.remove('panning');
@@ -449,7 +746,18 @@ class AbyssalApp {
     });
   }
 
+  private updateKeyboardPilot(): void {
+    if (this.eco.pilot.organismId === null || this.eco.pilot.targetAngle !== null) return;
+    const left = this.heldKeys.has('a') || this.heldKeys.has('arrowleft');
+    const right = this.heldKeys.has('d') || this.heldKeys.has('arrowright');
+    const up = this.heldKeys.has('w') || this.heldKeys.has('arrowup');
+    const down = this.heldKeys.has('s') || this.heldKeys.has('arrowdown');
+    this.eco.pilot.steer = (right ? 1 : 0) - (left ? 1 : 0);
+    this.eco.pilot.thrust = up ? 1.0 : down ? 0.05 : 0.42;
+  }
+
   private switchBiome(biomeId: BiomeId): void {
+    this.exitPilotMode();
     this.releaseMicroscope(false);
     this.camera.resetView();
     this.fluidRenderer.clearFluid();
@@ -510,15 +818,18 @@ class AbyssalApp {
       this.camera.focusOn(org.x, org.y, Math.max(this.camera.targetZoom, 2.05));
     }
     this.syncSoloButton();
+    this.syncPilotButton();
     this.refreshMicroscopeUI(org);
   }
 
   private releaseMicroscope(resetZoom = true): void {
+    this.exitPilotMode();
     this.selectedOrganismId = null;
     this.microscopeOpen = false;
     this.sound.setSoloOrganism(null);
     document.getElementById('microscope-drawer')?.classList.remove('open');
     this.syncSoloButton();
+    this.syncPilotButton();
     if (resetZoom && this.camera.targetZoom > 1.35) {
       this.camera.resetView();
     }
@@ -567,23 +878,24 @@ class AbyssalApp {
     const instFps = 1 / rawDt;
     this.fpsSmooth = this.fpsSmooth * 0.92 + instFps * 0.08;
 
+    this.updateKeyboardPilot();
+
     // 1. Advance artificial life simulation (1×, 4×, or 15× Time-Warp)
     if (this.simSpeed > 0) {
       const steps = this.simSpeed;
       const stepDt = 1 / 48;
       const stepStart = performance.now();
       for (let s = 0; s < steps; s++) {
-        // Emit audio events only on the final substep so Time-Warp stays musically lush
         const isLast = s === steps - 1 || (s > 0 && performance.now() - stepStart > 24);
         this.eco.step(stepDt, isLast);
         if (isLast) break;
       }
     }
 
-    // 2. Smoothly follow Microscope target if locked & alive
-    let selectedOrg = this.getSelectedOrganism();
+    // 2. Smoothly follow Microscope / Piloted target
+    const selectedOrg = this.getSelectedOrganism();
     if (this.selectedOrganismId !== null && !selectedOrg) {
-      // Organism passed away — keep drawer informative without abrupt jump
+      this.exitPilotMode();
       this.sound.setSoloOrganism(null);
       this.syncSoloButton();
       document.getElementById('micro-species')!.textContent = 'Specimen Deceased';
@@ -607,7 +919,7 @@ class AbyssalApp {
       bounds.sizeY
     );
 
-    // 4. Render High-DPI Articulated Organisms, Marine Snow & Overlays
+    // 4. Render High-DPI Articulated Organisms, Seafloor Flora, Marine Snow & Overlays
     this.overlayRenderer.render(
       this.eco,
       this.camera,
@@ -616,6 +928,11 @@ class AbyssalApp {
       this.simSpeed === 0 ? 0 : rawDt,
       !this.fluidRenderer.isWebGL2
     );
+
+    // 4b. Push composited frame if recording video clip
+    if (this.recorder.isRecording()) {
+      this.recorder.pushFrame(this.fluidCanvas, this.ecoCanvas);
+    }
 
     // 5. Update Procedural Web Audio Soundscape
     let avgGlow = 0;
@@ -631,12 +948,12 @@ class AbyssalApp {
       this.geneLab.renderPreview(rawDt);
     }
 
-    // 7. Refresh live Microscope Neural Net every 2nd frame; telemetry/charts every 12th frame
+    // 7. Refresh live visualizers & telemetry
     if (this.microscopeOpen && selectedOrg && this.frameCounter % 2 === 0) {
       drawNeuralNetwork(this.neuralCanvas, selectedOrg);
     }
     if (this.audioOpen && this.frameCounter % 2 === 0) {
-      this.drawAudioWaveform();
+      this.drawAudioVisualizer();
     }
     if (this.frameCounter % 12 === 0) {
       this.refreshTopTelemetry();
@@ -661,7 +978,9 @@ class AbyssalApp {
   private refreshMicroscopeUI(org: Organism): void {
     const g = org.genome;
     document.getElementById('micro-species')!.textContent = org.speciesName;
-    document.getElementById('micro-diet-badge')!.textContent = getDietArchetype(g.diet).toUpperCase();
+    document.getElementById('micro-diet-badge')!.textContent = org.isLeviathan
+      ? 'LEVIATHAN'
+      : getDietArchetype(g.diet).toUpperCase();
     document.getElementById('micro-gen-badge')!.textContent = `GEN ${org.generation}`;
     document.getElementById('micro-voice-badge')!.textContent = VOICE_NAMES[g.musicalVoice].toUpperCase();
     document.getElementById('micro-id-meta')!.textContent = `#${org.id}`;
@@ -677,10 +996,10 @@ class AbyssalApp {
 
     const traitsEl = document.getElementById('micro-traits')!;
     const traits = [
-      { label: 'Body Scale', pct: ((g.bodySize - 0.65) / 1.45) * 100, val: `${g.bodySize.toFixed(2)}×` },
-      { label: 'Fin Drive', pct: ((g.finLength - 0.35) / 1.45) * 100, val: `${Math.round(((g.finLength - 0.35) / 1.45) * 100)}%` },
-      { label: 'Vision', pct: ((g.sensorRange - 75) / 155) * 100, val: `${Math.round(g.sensorRange)}u` },
-      { label: 'Metabolism', pct: ((g.metabolism - 0.65) / 0.8) * 100, val: `${g.metabolism.toFixed(2)}×` },
+      { label: 'Body Scale', pct: ((g.bodySize - 0.65) / 2.4) * 100, val: `${g.bodySize.toFixed(2)}×` },
+      { label: 'Fin Drive', pct: ((g.finLength - 0.35) / 1.55) * 100, val: `${Math.round(((g.finLength - 0.35) / 1.55) * 100)}%` },
+      { label: 'Vision', pct: ((g.sensorRange - 75) / 185) * 100, val: `${Math.round(g.sensorRange)}u` },
+      { label: 'Metabolism', pct: ((g.metabolism - 0.55) / 0.9) * 100, val: `${g.metabolism.toFixed(2)}×` },
       { label: 'Predation', pct: g.diet * 100, val: `${Math.round(g.diet * 100)}%` },
     ];
     const fillCol = hslCss(g.hue, 0.85, 0.62, 0.88);
@@ -699,12 +1018,14 @@ class AbyssalApp {
   private refreshEvolutionUI(): void {
     drawPhylogenyTree(this.phylogenyCanvas, this.eco);
     drawPopulationChart(this.populationCanvas, this.eco);
+    drawTraitDriftChart(this.driftCanvas, this.eco);
 
     const active = this.eco.getActiveSpeciesCount();
     document.getElementById('clade-summary-pill')!.textContent = `${active} active · ${this.eco.clades.size} total`;
     document.getElementById('nutrient-meta')!.textContent = `Nutrient ${Math.round(
       clamp(this.eco.fluid.averageNutrient * 100, 0, 100)
     )}%`;
+    document.getElementById('sync-meta')!.textContent = `SYNC ${Math.round(this.eco.choirSynchrony * 100)}%`;
 
     const notesEl = document.getElementById('field-notes-list')!;
     notesEl.innerHTML = this.eco.fieldNotes
@@ -722,7 +1043,8 @@ class AbyssalApp {
       .join('');
   }
 
-  private drawAudioWaveform(): void {
+  /** Dual-mode glowing FFT Spectrum Bars + Oscilloscope Waveform visualizer. */
+  private drawAudioVisualizer(): void {
     const canvas = this.audioWaveCanvas;
     const width = 248;
     const height = 46;
@@ -737,17 +1059,29 @@ class AbyssalApp {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, width, height);
 
-    const data = this.sound.getWaveform();
-    ctx.strokeStyle = data ? 'rgba(92, 225, 230, 0.85)' : 'rgba(130, 175, 195, 0.25)';
-    ctx.lineWidth = 1.4;
+    const spec = this.sound.getSpectrum();
+    if (spec) {
+      const bars = 36;
+      const barW = width / bars;
+      for (let i = 0; i < bars; i++) {
+        const val = spec[Math.floor((i / bars) * (spec.length * 0.65))]! / 255;
+        const barH = Math.max(2, val * height * 0.88);
+        ctx.fillStyle = `rgba(92, 225, 230, ${(0.12 + val * 0.42).toFixed(3)})`;
+        ctx.fillRect(i * barW + 1, height - barH, Math.max(2, barW - 2), barH);
+      }
+    }
+
+    const wave = this.sound.getWaveform();
+    ctx.strokeStyle = wave ? 'rgba(176, 246, 252, 0.88)' : 'rgba(130, 175, 195, 0.25)';
+    ctx.lineWidth = 1.3;
     ctx.beginPath();
-    if (!data) {
+    if (!wave) {
       ctx.moveTo(0, height * 0.5);
       ctx.lineTo(width, height * 0.5);
     } else {
-      for (let i = 0; i < data.length; i++) {
-        const x = (i / (data.length - 1)) * width;
-        const y = ((data[i]! - 128) / 128) * (height * 0.42) + height * 0.5;
+      for (let i = 0; i < wave.length; i++) {
+        const x = (i / (wave.length - 1)) * width;
+        const y = ((wave[i]! - 128) / 128) * (height * 0.38) + height * 0.5;
         if (i === 0) ctx.moveTo(x, y);
         else ctx.lineTo(x, y);
       }
