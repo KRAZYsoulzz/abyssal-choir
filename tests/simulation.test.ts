@@ -212,3 +212,59 @@ describe('Abyssal Choir 2.0 Features (Flora, Leviathan, Pilot, Mitosis, Events)'
     expect(eco.history[eco.history.length - 1]!.avgBodySize).toBeGreaterThan(0.5);
   });
 });
+
+describe('Abyssal Choir 3.0 Features (Conductor, Brain Surgery, Evolution Chamber, Mic)', () => {
+  it('places Harmonic Gates and Vortex Turbines and triggers musical gate events on pass-through', () => {
+    const eco = new Ecosystem(1600, 960, 'tidepool', 9090);
+    const org = eco.organisms[0]!;
+    const gateRes = eco.toggleHarmonicGate(org.x, org.y);
+    expect(gateRes.action).toBe('added');
+    expect(eco.gates.length).toBe(1);
+
+    const turbRes = eco.toggleVortexTurbine(800, 480);
+    expect(turbRes.action).toBe('added');
+    expect(eco.turbines.length).toBe(1);
+    const revRes = eco.toggleVortexTurbine(800, 480);
+    expect(revRes.action).toBe('flipped');
+
+    eco.step(1 / 30, true);
+    expect(eco.gates[0]!.triggerCount).toBeGreaterThanOrEqual(1);
+    expect(eco.audioEvents.some((e) => e.type === 'gate')).toBe(true);
+
+    // Tapping existing gate removes it cleanly
+    const rem = eco.toggleHarmonicGate(org.x, org.y);
+    expect(rem.action).toBe('removed');
+    expect(eco.gates.length).toBe(0);
+  });
+
+  it('performs Hebbian brain reinforcement, live brain mutation, and mic reactivity safely', () => {
+    const eco = new Ecosystem(1600, 960, 'abyss', 31337);
+    eco.step(1 / 30, false);
+    const org = eco.organisms[0]!;
+    const weightsBefore = new Float32Array(org.genome.weights);
+    org.energy = org.maxEnergy * 0.5;
+
+    expect(eco.reinforceOrganismBrain(org.id)).toBe(true);
+    expect(org.energy).toBeGreaterThan(org.maxEnergy * 0.6);
+
+    expect(eco.mutateOrganismBrain(org.id)).toBe(true);
+    let diff = 0;
+    for (let i = 0; i < weightsBefore.length; i++) {
+      diff += Math.abs(org.genome.weights[i]! - weightsBefore[i]!);
+    }
+    expect(diff).toBeGreaterThan(0.1);
+
+    eco.applyMicReaction(0.9, 0.7, 0.8);
+    eco.step(1 / 30, false);
+    expect(Number.isFinite(eco.fluid.totalKineticEnergy)).toBe(true);
+  });
+
+  it('evolves higher fitness over 120 generations in the Evolution Chamber engine', async () => {
+    const { runEvolutionChamber } = await import('../src/sim/evolutionEngine');
+    const result = runEvolutionChamber('hunter', 120, 28, 12345);
+    expect(result.done).toBe(true);
+    expect(result.history.length).toBeGreaterThan(4);
+    expect(result.bestFitness).toBeGreaterThanOrEqual(result.history[0]!);
+    expect(result.bestGenome.diet).toBeGreaterThan(0.5);
+  });
+});

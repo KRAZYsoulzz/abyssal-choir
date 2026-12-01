@@ -1,4 +1,10 @@
 import { BiomeId, BiomePreset, getBiomePreset, instantiateBiomeVents } from './biomes';
+import {
+  createHarmonicGate,
+  createVortexTurbine,
+  HarmonicGate,
+  VortexTurbine,
+} from './conductor';
 import { AbyssalFloraField } from './flora';
 import { FluidField, ThermalVent } from './fluidField';
 import {
@@ -14,7 +20,7 @@ import {
   mutateGenome,
 } from './genome';
 import { clamp, hslToRgb, Rng, wrapAngle } from './math';
-import { NeuralNet } from './neuralNet';
+import { NeuralNet, NN_HIDDEN_COUNT, NN_INPUT_COUNT, NN_OUTPUT_COUNT } from './neuralNet';
 import { SpatialHash } from './spatialHash';
 
 export interface SpineNode {
@@ -47,6 +53,8 @@ export interface Organism {
 
   x: number;
   y: number;
+  /** Pelagic depth stratum in [-1, 1] used for 3D Bathyscaphe Dive perspective */
+  z: number;
   vx: number;
   vy: number;
   angle: number;
@@ -115,7 +123,7 @@ export interface FieldNote {
 }
 
 export interface AudioTriggerEvent {
-  type: 'sing' | 'birth' | 'hunt' | 'feed' | 'whale';
+  type: 'sing' | 'birth' | 'hunt' | 'feed' | 'whale' | 'gate';
   organismId: number;
   cladeId: number;
   voice: MusicalVoice;
@@ -200,6 +208,8 @@ export class Ecosystem {
   public fieldNotes: FieldNote[] = [];
   public lures: LureBeacon[] = [];
   public shockwaves: ShockwaveRing[] = [];
+  public gates: HarmonicGate[] = [];
+  public turbines: VortexTurbine[] = [];
   public audioEvents: AudioTriggerEvent[] = [];
 
   public tick = 0;
@@ -258,6 +268,8 @@ export class Ecosystem {
     this.fieldNotes = [];
     this.lures = [];
     this.shockwaves = [];
+    this.gates = [];
+    this.turbines = [];
     this.audioEvents = [];
     this.genusCounts.clear();
     this.pilot.organismId = null;
@@ -392,6 +404,7 @@ export class Ecosystem {
       isLeviathan,
       x,
       y,
+      z: isLeviathan ? this.rng.range(-0.18, 0.18) : this.rng.range(-0.88, 0.88),
       vx: Math.cos(angle) * (isLeviathan ? 24 : 18),
       vy: Math.sin(angle) * (isLeviathan ? 24 : 18),
       angle,
@@ -564,6 +577,150 @@ export class Ecosystem {
       this.addFieldNote('event', 'Bioluminescent Choir Cascade — organisms phase-locked into a harmonic wave.', 184);
     } else if (kind === 'leviathan') {
       this.summonLeviathan();
+    }
+  }
+
+  /** Conductor Mode: place (or tap existing to remove) a resonant Harmonic Gate. */
+  public toggleHarmonicGate(x: number, y: number): { action: 'added' | 'removed'; gate?: HarmonicGate } {
+    for (let i = 0; i < this.gates.length; i++) {
+      const g = this.gates[i]!;
+      if (Math.hypot(g.x - x, g.y - y) < g.radius * 0.95) {
+        this.gates.splice(i, 1);
+        return { action: 'removed' };
+      }
+    }
+    const gate = createHarmonicGate(
+      this.nextFxId++,
+      clamp(x, 60, this.worldWidth - 60),
+      clamp(y, 60, this.worldHeight - 80),
+      this.gates.length
+    );
+    this.gates.push(gate);
+    if (this.gates.length > 8) this.gates.shift();
+    const rgb = hslToRgb(gate.hue, 0.95, 0.6);
+    this.fluid.addForce(gate.x, gate.y, 0, 0, 72, [rgb[0] * 0.55, rgb[1] * 0.55, rgb[2] * 0.55]);
+    return { action: 'added', gate };
+  }
+
+  /** Conductor Mode: place (or tap existing to flip direction) a swirling Vortex Turbine. */
+  public toggleVortexTurbine(x: number, y: number): { action: 'added' | 'flipped'; turbine: VortexTurbine } {
+    for (let i = 0; i < this.turbines.length; i++) {
+      const t = this.turbines[i]!;
+      if (Math.hypot(t.x - x, t.y - y) < t.radius * 0.9) {
+        t.direction = t.direction === 1 ? -1 : 1;
+        t.hue = t.direction === 1 ? 188 : 34;
+        return { action: 'flipped', turbine: t };
+      }
+    }
+    const turbine = createVortexTurbine(
+      this.nextFxId++,
+      clamp(x, 70, this.worldWidth - 70),
+      clamp(y, 70, this.worldHeight - 90),
+      this.turbines.length
+    );
+    this.turbines.push(turbine);
+    if (this.turbines.length > 6) this.turbines.shift();
+    return { action: 'added', turbine };
+  }
+
+  public clearConductorNodes(): void {
+    this.gates.length = 0;
+    this.turbines.length = 0;
+  }
+
+  /**
+   * Live Brain Surgery: Hebbian positive reinforcement strengthens active neural pathways
+   * and rewards the creature with a glowing energy treat.
+   */
+  public reinforceOrganismBrain(organismId: number): boolean {
+    const org = this.getOrganismById(organismId);
+    if (!org) return false;
+    const w = org.genome.weights;
+    const inp = org.brain.inputs;
+    const hid = org.brain.hidden;
+    const out = org.brain.outputs;
+    const lr = 0.22;
+
+    for (let h = 0; h < NN_HIDDEN_COUNT; h++) {
+      const row = h * NN_INPUT_COUNT;
+      for (let i = 0; i < NN_INPUT_COUNT; i++) {
+        w[row + i] = clamp(w[row + i]! + lr * inp[i]! * hid[h]!, -3.5, 3.5);
+      }
+    }
+    const w2Offset = NN_INPUT_COUNT * NN_HIDDEN_COUNT + NN_HIDDEN_COUNT;
+    for (let o = 0; o < NN_OUTPUT_COUNT; o++) {
+      const row = w2Offset + o * NN_HIDDEN_COUNT;
+      for (let h = 0; h < NN_HIDDEN_COUNT; h++) {
+        w[row + h] = clamp(w[row + h]! + lr * hid[h]! * out[o]!, -3.5, 3.5);
+      }
+    }
+
+    org.energy = Math.min(org.maxEnergy, org.energy + org.maxEnergy * 0.18);
+    org.glow = 1.0;
+    org.eatFlash = 1.0;
+    this.audioEvents.push({
+      type: 'sing',
+      organismId: org.id,
+      cladeId: org.cladeId,
+      voice: org.genome.musicalVoice,
+      nx: clamp(org.x / this.worldWidth, 0, 1),
+      ny: clamp(org.y / this.worldHeight, 0, 1),
+      intensity: 0.78,
+      pitchFactor: 0.85,
+    });
+    return true;
+  }
+
+  /** Live Brain Surgery: apply targeted neural synapse mutation to shift personality live. */
+  public mutateOrganismBrain(organismId: number): boolean {
+    const org = this.getOrganismById(organismId);
+    if (!org) return false;
+    const w = org.genome.weights;
+    for (let i = 0; i < w.length; i++) {
+      if (this.rng.next() < 0.28) {
+        w[i] = clamp(w[i]! + this.rng.gaussian() * 0.55, -3.5, 3.5);
+      }
+    }
+    org.glow = 1.0;
+    return true;
+  }
+
+  /** Room-Audio / Microphone Reactivity: translate bass/mid/treble energy into live ocean dynamics. */
+  public applyMicReaction(bass: number, mid: number, treble: number): void {
+    if (bass > 0.52) {
+      // Bass kick erupts hydrothermal plumes from seafloor vents
+      for (let i = 0; i < this.vents.length; i++) {
+        const v = this.vents[i]!;
+        this.fluid.addForce(
+          v.x,
+          v.y,
+          this.rng.range(-45, 45),
+          -185 * bass,
+          115,
+          [0.45 * bass, 0.22 * bass, 0.08 * bass],
+          true
+        );
+      }
+    }
+    if (mid > 0.35 && this.tick % 3 === 0) {
+      const rx = this.rng.range(180, this.worldWidth - 180);
+      const ry = this.rng.range(140, this.worldHeight - 160);
+      const ang = this.simTime * 1.4;
+      this.fluid.addForce(
+        rx,
+        ry,
+        Math.cos(ang) * 110 * mid,
+        Math.sin(ang) * 110 * mid,
+        95,
+        [0.08 * mid, 0.36 * mid, 0.48 * mid],
+        true
+      );
+    }
+    if (treble > 0.45) {
+      // Treble shimmers organisms and flora tips
+      for (let i = 0; i < this.organisms.length; i += 3) {
+        this.organisms[i]!.glow = Math.min(1, this.organisms[i]!.glow + treble * 0.22);
+      }
     }
   }
 
@@ -742,6 +899,39 @@ export class Ecosystem {
       } else {
         const progress = 1 - sw.life / sw.maxLife;
         sw.radius = 12 + (sw.maxRadius - 12) * (1 - Math.pow(1 - progress, 2.4));
+      }
+    }
+
+    // 1b. Step Vortex Turbines (inject continuous swirling current gyres)
+    for (let i = 0; i < this.turbines.length; i++) {
+      const turb = this.turbines[i]!;
+      turb.spinPhase += safeDt * 3.4 * turb.direction;
+      if (this.tick % 2 === 0) {
+        const spokes = 4;
+        const rgb = hslToRgb(turb.hue, 0.88, 0.56);
+        for (let s = 0; s < spokes; s++) {
+          const a = turb.spinPhase + (s / spokes) * Math.PI * 2;
+          const sx = turb.x + Math.cos(a) * (turb.radius * 0.72);
+          const sy = turb.y + Math.sin(a) * (turb.radius * 0.72);
+          // Tangential swirl vector
+          const tx = -Math.sin(a) * turb.direction * turb.strength;
+          const ty = Math.cos(a) * turb.direction * turb.strength;
+          this.fluid.addForce(sx, sy, tx * 0.42, ty * 0.42, 62, [
+            rgb[0] * 0.14,
+            rgb[1] * 0.14,
+            rgb[2] * 0.14,
+          ]);
+        }
+      }
+    }
+
+    // 1c. Decay Harmonic Gate pulses and per-organism cooldowns
+    for (let i = 0; i < this.gates.length; i++) {
+      const gate = this.gates[i]!;
+      gate.pulse = Math.max(0, gate.pulse - safeDt * 1.45);
+      for (const [orgId, cd] of gate.cooldownMap.entries()) {
+        if (cd <= safeDt) gate.cooldownMap.delete(orgId);
+        else gate.cooldownMap.set(orgId, cd - safeDt);
       }
     }
 
@@ -1020,6 +1210,51 @@ export class Ecosystem {
       } else if (org.y > this.worldHeight - margin) {
         org.vy -= (org.y - (this.worldHeight - margin)) * 4.2 * safeDt;
         org.y = Math.min(this.worldHeight - 12, org.y);
+      }
+
+      // Gently undulate 3D pelagic depth stratum for Bathyscaphe Dive perspective
+      org.z = clamp(
+        org.z + Math.sin(this.simTime * 0.45 + org.id * 1.13) * 0.08 * safeDt,
+        -0.92,
+        0.92
+      );
+
+      // Conductor Mode: detect organisms swimming through placed Harmonic Gates!
+      if (this.gates.length > 0) {
+        for (let gi = 0; gi < this.gates.length; gi++) {
+          const gate = this.gates[gi]!;
+          if (gate.cooldownMap.has(org.id)) continue;
+          const dist = Math.hypot(org.x - gate.x, org.y - gate.y);
+          if (dist < gate.radius) {
+            gate.cooldownMap.set(org.id, 2.2);
+            gate.pulse = 1.0;
+            gate.triggerCount++;
+            org.glow = 1.0;
+            org.vx += Math.cos(org.angle) * 28;
+            org.vy += Math.sin(org.angle) * 28;
+            const rgb = hslToRgb(gate.hue, 0.96, 0.65);
+            this.fluid.pushGpuSplat(
+              gate.x,
+              gate.y,
+              org.vx * 0.5,
+              org.vy * 0.5,
+              68,
+              [rgb[0] * 0.55, rgb[1] * 0.55, rgb[2] * 0.55]
+            );
+            if (emitAudio && this.audioEvents.length < 24) {
+              this.audioEvents.push({
+                type: 'gate',
+                organismId: org.id,
+                cladeId: org.cladeId,
+                voice: 3,
+                nx: clamp(gate.x / this.worldWidth, 0, 1),
+                ny: clamp(gate.y / this.worldHeight, 0, 1),
+                intensity: 0.85,
+                pitchFactor: gate.noteDegree,
+              });
+            }
+          }
+        }
       }
 
       // Advance undulating swim phase & update articulated spine IK

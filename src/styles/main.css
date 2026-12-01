@@ -1378,3 +1378,572 @@ body.cinematic-mode .cinematic-exit {
     font-size: 0.62rem;
   }
 }
+
+/* ==================== V3.0 CINEMATIC OVERTURE, FIELD GUIDE & EVOLUTION CHAMBER ==================== */
+
+body.overture-playing .glass-bar,
+body.overture-playing .glass-dock,
+body.overture-playing .side-drawer,
+body.overture-playing .floating-popover,
+body.overture-playing .expedition-pill,
+body.overture-playing .expedition-panel,
+body.overture-playing .tool-hint-pill,
+body.overture-playing .pilot-hud {
+  opacity: 0 !important;
+  pointer-events: none !important;
+}
+
+.welcome-pillars {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px 14px;
+  margin: 0 0 22px;
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  color: var(--text-secondary);
+}
+
+.welcome-pillars strong {
+  color: var(--accent-cyan);
+  font-weight: 500;
+}
+
+.enter-btn.featured {
+  background: rgba(92, 225, 230, 0.24);
+  border-color: rgba(126, 240, 246, 0.75);
+  box-shadow: 0 0 28px rgba(92, 225, 230, 0.18);
+}
+
+.welcome-subrow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  margin-top: 4px;
+}
+
+.toggle-line.compact {
+  font-size: 0.74rem;
+  color: var(--text-muted);
+}
+
+/* Live Brain Surgery interactive canvas */
+#neural-canvas {
+  cursor: pointer;
+}
+
+.surgery-hint {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 0.65rem;
+  line-height: 1.4;
+  color: var(--text-muted);
+}
+
+/* Room-Music Mic Meter */
+.mic-meter {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 7px 9px;
+  background: rgba(4, 12, 20, 0.62);
+  border: 1px solid rgba(176, 224, 240, 0.1);
+  border-radius: var(--radius-sm);
+}
+
+.mic-band {
+  display: grid;
+  grid-template-columns: 36px 1fr;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--font-mono);
+  font-size: 0.62rem;
+  color: var(--text-muted);
+}
+
+/* Contextual Touch Tool Hint Pill */
+.tool-hint-pill {
+  position: fixed;
+  bottom: 72px;
+  left: 50%;
+  transform: translateX(-50%) translateY(6px);
+  z-index: 22;
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: rgba(5, 16, 26, 0.86);
+  border: 1px solid rgba(176, 224, 240, 0.18);
+  font-size: 0.74rem;
+  color: var(--text-secondary);
+  opacity: 0;
+  pointer-events: none;
+  max-width: calc(100vw - 24px);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: opacity 0.24s ease, transform 0.24s ease;
+}
+
+.tool-hint-pill.visible {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0);
+}
+
+/* Collapsible Field Expedition Discovery Pill & Checklist */
+.expedition-pill {
+  position: fixed;
+  top: 76px;
+  left: 16px;
+  z-index: 16;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(176, 224, 240, 0.18);
+  background: var(--glass-bg);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  letter-spacing: 0.05em;
+  cursor: pointer;
+  transition: border-color 0.2s ease, color 0.2s ease, opacity 0.25s ease;
+}
+
+.expedition-pill:hover {
+  border-color: rgba(92, 225, 230, 0.45);
+  color: var(--text-primary);
+}
+
+.expedition-pill.complete {
+  border-color: rgba(104, 228, 178, 0.55);
+  color: var(--accent-seafoam);
+}
+
+.expedition-panel {
+  position: fixed;
+  top: 112px;
+  left: 16px;
+  width: 296px;
+  z-index: 24;
+  padding: 13px 15px 15px;
+  background: var(--glass-strong);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-glass);
+  opacity: 0;
+  transform: translateY(-8px);
+  pointer-events: none;
+  transition: opacity 0.2s ease, transform 0.2s ease;
+}
+
+.expedition-panel.open {
+  opacity: 1;
+  transform: translateY(0);
+  pointer-events: auto;
+}
+
+.expedition-list {
+  list-style: none;
+  margin: 10px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.exp-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 7px 9px;
+  border-radius: var(--radius-sm);
+  background: rgba(4, 12, 20, 0.55);
+  border: 1px solid rgba(176, 224, 240, 0.08);
+}
+
+.exp-item.done {
+  border-color: rgba(104, 228, 178, 0.32);
+  background: rgba(16, 48, 44, 0.32);
+}
+
+.exp-check {
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  color: var(--text-muted);
+  margin-top: 1px;
+}
+
+.exp-item.done .exp-check {
+  color: var(--accent-seafoam);
+}
+
+.exp-title {
+  display: block;
+  font-size: 0.76rem;
+  color: var(--text-primary);
+}
+
+.exp-hint {
+  margin: 2px 0 0;
+  font-size: 0.69rem;
+  line-height: 1.38;
+  color: var(--text-muted);
+}
+
+/* Modal header tabs & 500-Gen Evolution Chamber */
+.modal-header-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.chamber-pane {
+  padding: 18px 20px 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  overflow-y: auto;
+}
+
+.chamber-intro {
+  margin: 0;
+  font-size: 0.84rem;
+  line-height: 1.55;
+  color: var(--text-secondary);
+}
+
+.goal-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 9px;
+}
+
+.goal-card {
+  text-align: left;
+  padding: 10px 11px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--glass-border);
+  background: rgba(4, 12, 20, 0.65);
+  color: var(--text-secondary);
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  transition: border-color 0.16s ease, background-color 0.16s ease;
+}
+
+.goal-card strong {
+  font-size: 0.8rem;
+  color: var(--text-primary);
+}
+
+.goal-card span {
+  font-size: 0.7rem;
+  line-height: 1.35;
+  color: var(--text-muted);
+}
+
+.goal-card.active {
+  border-color: rgba(92, 225, 230, 0.6);
+  background: rgba(92, 225, 230, 0.14);
+}
+
+.chamber-actions {
+  display: grid;
+  grid-template-columns: 1.4fr 1fr 1fr;
+  gap: 9px;
+}
+
+.chamber-actions button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+#evo-curve-canvas {
+  width: 100%;
+  height: 112px;
+  display: block;
+}
+
+/* In-App Interactive Museum Field Guide Modal */
+.guide-card {
+  width: min(740px, 95vw);
+  max-height: min(680px, 90vh);
+  background: var(--glass-strong);
+  border: 1px solid var(--glass-border-hover);
+  border-radius: var(--radius-lg);
+  box-shadow: 0 28px 80px rgba(0, 4, 12, 0.8);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.guide-tabs {
+  display: flex;
+  gap: 6px;
+  padding: 10px 16px;
+  border-bottom: 1px solid rgba(176, 224, 240, 0.1);
+  overflow-x: auto;
+  flex-shrink: 0;
+}
+
+.guide-tab {
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-secondary);
+  font-family: var(--font-sans);
+  font-size: 0.78rem;
+  font-weight: 500;
+  padding: 6px 12px;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.guide-tab.active {
+  background: rgba(92, 225, 230, 0.16);
+  border-color: rgba(92, 225, 230, 0.42);
+  color: var(--accent-cyan);
+}
+
+.guide-body {
+  padding: 16px 20px 20px;
+  overflow-y: auto;
+  font-size: 0.85rem;
+  line-height: 1.6;
+  color: var(--text-secondary);
+}
+
+.guide-pillars {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+  margin: 14px 0 18px;
+}
+
+.pillar-box {
+  padding: 12px;
+  border-radius: var(--radius-sm);
+  background: rgba(4, 12, 20, 0.65);
+  border: 1px solid rgba(176, 224, 240, 0.1);
+}
+
+.pillar-box h4 {
+  margin: 0 0 6px;
+  font-size: 0.8rem;
+  color: var(--accent-cyan);
+}
+
+.pillar-box p {
+  margin: 0;
+  font-size: 0.75rem;
+  line-height: 1.48;
+}
+
+.guide-list {
+  margin: 10px 0 16px;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.guide-list strong {
+  color: var(--text-primary);
+}
+
+.guide-list code {
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgba(92, 225, 230, 0.12);
+  color: var(--accent-cyan);
+}
+
+/* ==================== 5-ACT CODED CINEMATIC OVERTURE ==================== */
+
+.cinema-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 45;
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.6s ease, visibility 0.6s ease;
+}
+
+.cinema-overlay.active {
+  opacity: 1;
+  visibility: visible;
+}
+
+.letterbox {
+  position: fixed;
+  left: 0;
+  right: 0;
+  background: linear-gradient(to bottom, rgba(2, 7, 13, 0.94), rgba(2, 7, 13, 0.76));
+  pointer-events: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 24px;
+}
+
+.cinema-overlay.active .letterbox {
+  pointer-events: auto;
+}
+
+.letterbox-top {
+  top: 0;
+  height: 62px;
+  border-bottom: 1px solid rgba(176, 224, 240, 0.08);
+}
+
+.letterbox-bottom {
+  bottom: 0;
+  min-height: 106px;
+  background: linear-gradient(to top, rgba(2, 7, 13, 0.96), rgba(2, 7, 13, 0.78));
+  border-top: 1px solid rgba(176, 224, 240, 0.08);
+  flex-direction: column;
+  justify-content: center;
+  padding: 14px 24px 16px;
+}
+
+.cinema-badge {
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  letter-spacing: 0.14em;
+  color: var(--text-muted);
+}
+
+.cinema-skip-btn {
+  border: 1px solid rgba(176, 224, 240, 0.24);
+  background: rgba(10, 26, 40, 0.65);
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  padding: 6px 12px;
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.cinema-skip-btn:hover {
+  border-color: rgba(92, 225, 230, 0.6);
+  color: var(--accent-cyan);
+}
+
+.cinema-caption-wrap {
+  max-width: 720px;
+  text-align: center;
+}
+
+.cinema-caption {
+  margin: 5px 0 0;
+  font-family: var(--font-display);
+  font-size: clamp(1.12rem, 2.2vw, 1.48rem);
+  font-weight: 500;
+  line-height: 1.38;
+  color: #edf9ff;
+}
+
+.cinema-progress-track {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: rgba(176, 224, 240, 0.12);
+}
+
+.cinema-progress-fill {
+  height: 100%;
+  width: 0%;
+  background: var(--accent-cyan);
+  transition: width 0.15s linear;
+}
+
+.cinema-brain-pip {
+  position: fixed;
+  right: 28px;
+  top: 50%;
+  transform: translateY(-50%) scale(0.96);
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  background: rgba(4, 13, 22, 0.84);
+  border: 1px solid rgba(92, 225, 230, 0.34);
+  box-shadow: var(--shadow-glass);
+  opacity: 0;
+  transition: opacity 0.45s ease, transform 0.45s ease;
+}
+
+.cinema-brain-pip.visible {
+  opacity: 1;
+  transform: translateY(-50%) scale(1);
+}
+
+.cinema-final-title {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  opacity: 0;
+  transition: opacity 0.9s ease;
+}
+
+.cinema-final-title.visible {
+  opacity: 1;
+}
+
+.cinema-final-title h2 {
+  margin: 8px 0 0;
+  font-family: var(--font-display);
+  font-size: clamp(2.4rem, 6vw, 4.4rem);
+  font-weight: 500;
+  letter-spacing: 0.24em;
+  color: #f4fbff;
+  text-shadow: 0 0 42px rgba(92, 225, 230, 0.45);
+}
+
+@media (max-width: 720px) {
+  .goal-grid,
+  .guide-pillars,
+  .chamber-actions {
+    grid-template-columns: 1fr;
+  }
+  .expedition-pill {
+    top: 102px;
+    left: 10px;
+  }
+  .toast-banner {
+    top: 140px;
+    max-width: calc(100vw - 24px);
+    white-space: normal;
+    text-align: center;
+  }
+  .expedition-panel {
+    top: 138px;
+    left: 10px;
+    right: 10px;
+    width: auto;
+  }
+  .cinema-brain-pip {
+    right: 12px;
+    top: 76px;
+    transform: none;
+    padding: 8px 10px;
+  }
+  .cinema-brain-pip.visible {
+    transform: none;
+  }
+  #cinema-brain-canvas {
+    width: 196px;
+    height: 152px;
+  }
+}
+

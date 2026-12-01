@@ -765,6 +765,80 @@ export class EcosystemOverlayRenderer {
       ctx.stroke();
     }
 
+    // 3b. Conductor Mode: Spinning Vortex Turbines
+    for (let i = 0; i < eco.turbines.length; i++) {
+      const t = eco.turbines[i]!;
+      ctx.save();
+      ctx.translate(t.x, t.y);
+      const aura = ctx.createRadialGradient(0, 0, 4, 0, 0, t.radius * 1.35);
+      aura.addColorStop(0, hslCss(t.hue, 0.9, 0.6, 0.22));
+      aura.addColorStop(1, hslCss(t.hue, 0.9, 0.5, 0));
+      ctx.fillStyle = aura;
+      ctx.beginPath();
+      ctx.arc(0, 0, t.radius * 1.35, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.rotate(t.spinPhase);
+      ctx.strokeStyle = hslCss(t.hue, 0.92, 0.72, 0.62);
+      ctx.lineWidth = 1.6;
+      for (let b = 0; b < 4; b++) {
+        const a = (b * Math.PI) / 2;
+        ctx.beginPath();
+        ctx.arc(0, 0, t.radius * 0.62, a, a + 0.85 * t.direction, t.direction < 0);
+        ctx.stroke();
+      }
+      ctx.fillStyle = hslCss(t.hue, 0.95, 0.86, 0.85);
+      ctx.beginPath();
+      ctx.arc(0, 0, 4.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // 3c. Conductor Mode: Resonant Harmonic Gates
+    for (let i = 0; i < eco.gates.length; i++) {
+      const gate = eco.gates[i]!;
+      const p = gate.pulse;
+      ctx.save();
+      ctx.translate(gate.x, gate.y);
+
+      const haloR = gate.radius * (1.35 + p * 0.75);
+      const halo = ctx.createRadialGradient(0, 0, gate.radius * 0.55, 0, 0, haloR);
+      halo.addColorStop(0, hslCss(gate.hue, 0.96, 0.68, 0.08 + p * 0.34));
+      halo.addColorStop(1, hslCss(gate.hue, 0.96, 0.6, 0));
+      ctx.fillStyle = halo;
+      ctx.beginPath();
+      ctx.arc(0, 0, haloR, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Expanding harmonic ripple on trigger
+      if (p > 0.04) {
+        const ripR = gate.radius + (1 - p) * 62;
+        ctx.strokeStyle = hslCss(gate.hue, 1.0, 0.82, p * 0.78);
+        ctx.lineWidth = 2.4 * p;
+        ctx.beginPath();
+        ctx.arc(0, 0, ripR, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+
+      // Outer resonant crystal ring
+      ctx.strokeStyle = hslCss(gate.hue, 0.94, 0.76, 0.58 + p * 0.42);
+      ctx.lineWidth = 1.8 + p * 1.4;
+      ctx.beginPath();
+      ctx.arc(0, 0, gate.radius, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Rotating inner harmonic arc segments
+      ctx.rotate(time * 0.55 + gate.angle);
+      ctx.strokeStyle = hslCss(gate.hue, 0.95, 0.88, 0.38 + p * 0.5);
+      ctx.lineWidth = 1.1;
+      ctx.setLineDash([12, 10]);
+      ctx.beginPath();
+      ctx.arc(0, 0, gate.radius * 0.82, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.restore();
+    }
+
     // 4. Expanding Shockwave Rings
     for (let i = 0; i < eco.shockwaves.length; i++) {
       const sw = eco.shockwaves[i]!;

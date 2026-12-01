@@ -261,6 +261,7 @@ export class GeneLabController {
       isLeviathan: g.bodySize >= 2.35,
       x: cx,
       y: cy,
+      z: 0,
       vx: 0,
       vy: 0,
       angle: 0,

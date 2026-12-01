@@ -423,6 +423,12 @@ export class AbyssalSoundscape {
       const freq = midiToFreq(this.rootMidi - 12 + this.chordOffset);
       duration = 4.2;
       this.playWhaleSong(ctx, depthFilter, startTime, freq, amp * 1.45, duration);
+    } else if (ev.type === 'gate') {
+      // Resonant Conductor Harmonic Gate dual-interval chord chime
+      const freq = this.pickScaleFrequency(ev.pitchFactor, 1);
+      duration = 2.6;
+      this.playHarmonicBell(ctx, depthFilter, startTime, freq, amp * 1.15, duration);
+      this.playFmChime(ctx, depthFilter, startTime + 0.055, freq * 1.5, amp * 0.72, 1.85);
     } else {
       const freq = this.pickScaleFrequency(ev.pitchFactor, 1);
       duration = 2.5;

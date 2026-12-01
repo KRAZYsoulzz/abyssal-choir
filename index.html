@@ -2,11 +2,11 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>ABYSSAL CHOIR — Living Bioluminescent Ecosystem &amp; Procedural Soundscape</title>
     <meta
       name="description"
-      content="An interactive deep-sea ecosystem combining WebGL2 Navier-Stokes fluid dynamics, evolving neural-network organisms, and a procedural Web Audio generative soundtrack."
+      content="An interactive deep-sea ecosystem combining WebGL2 Navier-Stokes fluid dynamics, evolving neural-network organisms, live brain surgery, a 500-gen Evolution Chamber, 3D Bathyscaphe Dive, and a procedural Web Audio generative soundtrack."
     />
     <link
       rel="icon"
@@ -65,14 +65,20 @@
 
           <span class="divider" aria-hidden="true"></span>
 
+          <button id="toggle-dive3d" class="icon-btn" title="3D Bathyscaphe Dive Perspective (V)">
+            3D Dive
+          </button>
           <button id="toggle-evolution" class="icon-btn" title="Evolution &amp; Phylogeny (E)">
             Phylogeny
           </button>
-          <button id="toggle-genelab" class="icon-btn" title="Gene Lab Splicer (G)">
+          <button id="toggle-genelab" class="icon-btn" title="Gene Lab &amp; 500-Gen Evolution Chamber (G)">
             Gene Lab
           </button>
-          <button id="toggle-audio" class="icon-btn" title="Audio Synthesizer Controls (A)">
+          <button id="toggle-audio" class="icon-btn" title="Audio Synthesizer &amp; Studio (A)">
             Audio
+          </button>
+          <button id="toggle-guide" class="icon-btn" title="Field Guide &amp; Replay Intro Film (?)">
+            ? Guide
           </button>
           <button id="toggle-cinematic" class="icon-btn subtle" title="Cinematic Mode — Hide UI (H)">
             Cinematic
@@ -82,6 +88,21 @@
           </button>
         </div>
       </header>
+
+      <!-- Collapsible Field Expedition Discovery Pill -->
+      <button id="expedition-pill" class="expedition-pill" title="Interactive Discovery Checklist">
+        ✦ Expedition 0/6
+      </button>
+      <aside id="expedition-panel" class="expedition-panel" aria-label="Field Expedition Checklist">
+        <div class="popover-header">
+          <div>
+            <p class="eyebrow">GUIDED DISCOVERY</p>
+            <h3>Field Expedition</h3>
+          </div>
+          <button id="close-expedition" class="close-btn" aria-label="Close Expedition">×</button>
+        </div>
+        <ul id="expedition-list" class="expedition-list"></ul>
+      </aside>
 
       <!-- Left Collapsible Drawer: Evolution, Phylogeny & Naturalist Field Notes -->
       <aside id="evolution-drawer" class="side-drawer left-drawer" aria-label="Evolution and Phylogeny">
@@ -147,18 +168,18 @@
         </div>
       </aside>
 
-      <!-- Right Collapsible Drawer: Microscope Inspector & Live Neural Net -->
+      <!-- Right Collapsible Drawer: Microscope Inspector & Live Brain Surgery -->
       <aside id="microscope-drawer" class="side-drawer right-drawer" aria-label="Microscope Inspector">
         <div class="drawer-header">
           <div>
-            <p class="eyebrow">MICROSCOPE LOCK</p>
+            <p class="eyebrow">MICROSCOPE &amp; BRAIN SURGERY</p>
             <h2 id="micro-species" class="drawer-title">Select an organism</h2>
           </div>
           <button id="close-microscope" class="close-btn" aria-label="Release Microscope Lock">×</button>
         </div>
 
         <div id="micro-empty" class="micro-empty">
-          Click any swimming organism in the basin to lock the microscope, view its sensory cone, and watch its neural network fire live.
+          Tap any swimming organism in the basin to lock the microscope, inspect its sensory cone, and rewire its live firing neural network.
         </div>
 
         <div id="micro-content" class="drawer-scroll hidden">
@@ -191,10 +212,21 @@
           <section class="panel-section">
             <div class="section-head">
               <h3>Live Neural Activity</h3>
-              <span class="mono-meta">12 → 10 → 5</span>
+              <span class="mono-meta">TAP TO REWIRE</span>
             </div>
             <div class="canvas-frame neural-frame">
-              <canvas id="neural-canvas"></canvas>
+              <canvas id="neural-canvas" title="Tap any synapse or neuron to amplify, invert, or sever it live"></canvas>
+            </div>
+            <p id="surgery-readout" class="surgery-hint">
+              Cyan = Excite (+) · Amber = Inhibit (−) · Tap any wire or node to edit live.
+            </p>
+            <div class="action-row">
+              <button id="btn-reinforce-brain" class="action-btn secondary" title="Hebbian positive reinforcement + energy treat">
+                ✦ Reward / Train
+              </button>
+              <button id="btn-mutate-brain" class="action-btn secondary" title="Apply live random synaptic jitter">
+                ⚡ Mutate Brain
+              </button>
             </div>
           </section>
 
@@ -261,6 +293,13 @@
 
         <div class="studio-divider"></div>
 
+        <button id="btn-mic-reactive" class="action-btn secondary">🎙 Room-Music Reactive (Mic)</button>
+        <div id="mic-meter" class="mic-meter hidden">
+          <div class="mic-band"><span>BASS</span><div class="mini-bar"><span id="mic-bass-bar"></span></div></div>
+          <div class="mic-band"><span>MID</span><div class="mini-bar"><span id="mic-mid-bar"></span></div></div>
+          <div class="mic-band"><span>HIGH</span><div class="mini-bar"><span id="mic-treble-bar"></span></div></div>
+        </div>
+
         <div class="action-row">
           <button id="btn-record-clip" class="action-btn secondary">● Record Clip</button>
           <button id="btn-snapshot-png" class="action-btn secondary">Snapshot PNG</button>
@@ -268,7 +307,7 @@
         <button id="btn-tilt-gyro" class="action-btn secondary">Enable Phone Tilt Currents</button>
       </section>
 
-      <!-- Bottom-Center Floating Interactive Sandbox Tool Dock -->
+      <!-- Bottom-Center Floating Interactive Sandbox & Conductor Tool Dock -->
       <nav id="tool-dock" class="glass-dock" aria-label="Ecosystem interaction tools">
         <button id="tool-stir" class="tool-btn active" data-tool="stir" title="Stir ocean currents (1)">
           <span class="tool-key">1</span>
@@ -298,12 +337,23 @@
           <span class="tool-key">7</span>
           <span class="tool-name">Leviathan</span>
         </button>
+        <button id="tool-gate" class="tool-btn" data-tool="gate" title="Place resonant Conductor Harmonic Gate (8)">
+          <span class="tool-key">8</span>
+          <span class="tool-name">Gate</span>
+        </button>
+        <button id="tool-turbine" class="tool-btn" data-tool="turbine" title="Place spinning Vortex Turbine (9)">
+          <span class="tool-key">9</span>
+          <span class="tool-name">Turbine</span>
+        </button>
         <span class="divider" aria-hidden="true"></span>
         <button id="btn-reset-view" class="tool-btn subtle" title="Reset camera pan &amp; zoom (0)">
           <span class="tool-key">0</span>
           <span class="tool-name">Fit</span>
         </button>
       </nav>
+
+      <!-- Contextual Touch Tool Hint Pill -->
+      <div id="tool-hint-pill" class="tool-hint-pill" aria-live="polite"></div>
 
       <!-- Pilot Mode Floating Pill HUD -->
       <div id="pilot-hud" class="pilot-hud" aria-live="polite">
@@ -319,18 +369,25 @@
         Restore Controls · H
       </button>
 
-      <!-- Gene Lab Splicer Workbench Modal -->
+      <!-- Gene Lab & 500-Gen Evolution Chamber Modal -->
       <div id="gene-lab-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="genelab-heading" aria-hidden="true">
         <div class="gene-lab-card">
           <div class="drawer-header">
             <div>
-              <p class="eyebrow">GENETIC SYNTHESIS BENCH</p>
-              <h2 id="genelab-heading" class="drawer-title">Gene Lab &amp; Specimen Splicer</h2>
+              <p class="eyebrow">GENETIC SYNTHESIS &amp; ACCELERATED SELECTION</p>
+              <h2 id="genelab-heading" class="drawer-title">Gene Lab &amp; Evolution Chamber</h2>
             </div>
-            <button id="close-gene-lab" class="close-btn" aria-label="Close Gene Lab">×</button>
+            <div class="modal-header-right">
+              <div class="segmented-control">
+                <button class="seg-btn active" data-lab-tab="splicer">Specimen Splicer</button>
+                <button id="tab-evo-chamber" class="seg-btn" data-lab-tab="chamber">500-Gen Chamber</button>
+              </div>
+              <button id="close-gene-lab" class="close-btn" aria-label="Close Gene Lab">×</button>
+            </div>
           </div>
 
-          <div class="genelab-grid">
+          <!-- Pane 1: Specimen Splicer -->
+          <div class="genelab-grid" data-lab-pane="splicer">
             <div class="genelab-petri-col">
               <div class="petri-wrap">
                 <canvas id="petri-canvas" width="248" height="248"></canvas>
@@ -390,24 +447,182 @@
               </div>
             </div>
           </div>
+
+          <!-- Pane 2: 500-Generation Fast-Forward Evolution Chamber (Web Worker) -->
+          <div class="chamber-pane hidden" data-lab-pane="chamber">
+            <p class="chamber-intro">
+              Run real tournament natural selection inside a background Web Worker—breeding <strong>500 generations</strong> of neural-network organisms in ~2 seconds without dropping a frame, then release the evolved champion into your ocean.
+            </p>
+            <div class="goal-grid">
+              <button class="goal-card active" data-evo-goal="speed">
+                <strong>Speed Demon</strong>
+                <span>Hydrodynamic fin-drive darts</span>
+              </button>
+              <button class="goal-card" data-evo-goal="hunter">
+                <strong>Apex Hunter</strong>
+                <span>Binocular predatory neural trackers</span>
+              </button>
+              <button class="goal-card" data-evo-goal="choir">
+                <strong>Firefly Choir</strong>
+                <span>High-pulse synchronized singers</span>
+              </button>
+              <button class="goal-card" data-evo-goal="glider">
+                <strong>Abyssal Glider</strong>
+                <span>Massive efficient filter giants</span>
+              </button>
+            </div>
+
+            <div class="canvas-frame">
+              <canvas id="evo-curve-canvas" width="460" height="112"></canvas>
+            </div>
+
+            <p id="evo-chamber-stats" class="hybrid-summary">Select an evolutionary goal and launch 500 generations.</p>
+            <p id="evo-chamber-status" class="gene-status">Speed Demon — Ultra-fast hydrodynamic darts with high-drive fins &amp; sharp turning</p>
+
+            <div class="chamber-actions">
+              <button id="btn-run-evolution" class="action-btn primary">Evolve 500 Generations</button>
+              <button id="btn-release-champ" class="action-btn" disabled>Release Champion (×1)</button>
+              <button id="btn-release-champ-shoal" class="action-btn secondary" disabled>Release Shoal (×5)</button>
+            </div>
+          </div>
         </div>
       </div>
 
-      <!-- Crisp Onboarding Overlay over the Already-Live Ecosystem -->
+      <!-- In-App Interactive Museum Field Guide Modal -->
+      <div id="field-guide-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="guide-heading" aria-hidden="true">
+        <div class="guide-card">
+          <div class="drawer-header">
+            <div>
+              <p class="eyebrow">IN-APP MANUAL &amp; SCIENCE REFERENCE</p>
+              <h2 id="guide-heading" class="drawer-title">Abyssal Field Guide</h2>
+            </div>
+            <button id="close-guide" class="close-btn" aria-label="Close Field Guide">×</button>
+          </div>
+
+          <div class="guide-tabs">
+            <button class="guide-tab active" data-guide-tab="overview">What Is This?</button>
+            <button class="guide-tab" data-guide-tab="mind">Reading a Mind</button>
+            <button class="guide-tab" data-guide-tab="tools">Tools &amp; Conductor</button>
+            <button class="guide-tab" data-guide-tab="science">Science &amp; Choir</button>
+          </div>
+
+          <div class="guide-body">
+            <div class="guide-pane" data-guide-pane="overview">
+              <p>
+                <strong>ABYSSAL CHOIR</strong> is a living deep-sea world where <strong>physics, artificial life, and generative music</strong> are tightly fused. Nothing is pre-animated: every wave, hunting chase, school formation, and musical note emerges live from the simulation.
+              </p>
+              <div class="guide-pillars">
+                <div class="pillar-box">
+                  <h4>1. GPU Fluid Ocean</h4>
+                  <p>A real-time WebGL2 Navier-Stokes fluid solver drives swirling currents, plankton clouds, thermal plumes, and physically swaying seafloor kelp.</p>
+                </div>
+                <div class="pillar-box">
+                  <h4>2. Evolving Neural Minds</h4>
+                  <p>Every creature carries a 185-synapse neural brain and morphological genome that mutates, crossbreeds, and branches into new species clades.</p>
+                </div>
+                <div class="pillar-box">
+                  <h4>3. Living Soundtrack</h4>
+                  <p>Zero audio files—every bioluminescent flash, gate pass, and Leviathan call is synthesized live via Web Audio FM, Karplus-Strong strings, and cathedral reverb.</p>
+                </div>
+              </div>
+              <div class="action-row">
+                <button id="btn-replay-film" class="action-btn primary">▶ Replay 45s Cinematic Intro</button>
+                <button id="btn-record-trailer" class="action-btn">● Record Film Trailer (.webm)</button>
+              </div>
+            </div>
+
+            <div class="guide-pane hidden" data-guide-pane="mind">
+              <p>Tap any creature in the ocean (in 2D or 3D Dive mode) to lock the <strong>Microscope</strong> onto its real-time neural network:</p>
+              <ul class="guide-list">
+                <li><strong>12 Sensory Inputs (Left):</strong> What the creature currently perceives—<code>FOOD</code> gradient, <code>PREY</code>, <code>THREAT</code>, same-species <code>KIN</code>, chemical scent, fluid flow, energy, and internal rhythm <code>CLOCK</code>.</li>
+                <li><strong>Cyan (+) vs. Amber (−) Wires:</strong> Cyan synapses excite the next neuron; amber synapses inhibit it. Brighter, thicker lines carry stronger live signals.</li>
+                <li><strong>Live Brain Surgery:</strong> Tap any synapse directly to <em>Amplify → Invert → Sever → Rewire</em> it live, or tap a neuron to stimulate its bias!</li>
+                <li><strong>✦ Reward / Train:</strong> Uses real Hebbian reinforcement to strengthen whatever pathways the creature is firing right now, plus gives it an energy treat.</li>
+                <li><strong>Pilot Organism:</strong> Override the motor cortex and swim through the reef yourself (drag finger or <code>WASD</code> + <code>Space</code> to sing).</li>
+              </ul>
+            </div>
+
+            <div class="guide-pane hidden" data-guide-pane="tools">
+              <ul class="guide-list">
+                <li><strong>1 · Stir:</strong> Drag to swirl currents and bend seafloor kelp &amp; anemones.</li>
+                <li><strong>2 · Nutrients:</strong> Paint diffusing glowing plankton clouds to feed grazers.</li>
+                <li><strong>3 · Thermal:</strong> Drag for a warm rising hydrothermal plume; <strong>Right-click or Alt-drag</strong> for a sinking cold eddy.</li>
+                <li><strong>4 · Lure / 5 · Shockwave:</strong> Drop pheromone beacons or fire radial underwater sonar waves.</li>
+                <li><strong>6 · Seed / 7 · Leviathan:</strong> Drop a random species or summon a 14-segment whale-song Abyssal Leviathan.</li>
+                <li><strong>8 · Gate / 9 · Turbine (Conductor Mode):</strong> Place glowing musical rings that chime chords whenever creatures swim through them, and spinning Vortex Turbines to sculpt currents straight through your gates!</li>
+                <li><strong>Camera &amp; Mobile:</strong> Pinch with two fingers (or scroll) to zoom, two-finger drag (or <code>Space+drag</code>) to pan, tap <strong>3D Dive</strong> (<code>V</code>) for submarine perspective, or enable <strong>Phone Tilt Currents</strong> &amp; <strong>Room-Music Mic</strong> inside Audio.</li>
+              </ul>
+              <button id="btn-clear-conductor" class="action-btn secondary">Clear All Placed Gates &amp; Turbines</button>
+            </div>
+
+            <div class="guide-pane hidden" data-guide-pane="science">
+              <ul class="guide-list">
+                <li><strong>Kuramoto Choir Synchronization:</strong> Nearby kin weakly couple their internal oscillators so entire shoals naturally synchronize into traveling bioluminescent waves.</li>
+                <li><strong>500-Gen Evolution Chamber:</strong> Inside <em>Gene Lab → 500-Gen Chamber</em>, a background Web Worker runs rapid tournament selection to breed custom Speed Demons, Apex Hunters, Firefly Choirs, or Abyssal Gliders.</li>
+                <li><strong>The 5 Musical Voices:</strong> Grazers play <em>Crystalline FM Chimes</em>, Swimmers pluck <em>Karplus-Strong Harps</em>, Predators bow <em>Abyssal Cellos</em>, Signalers ring <em>Harmonic Bells</em>, and Leviathans call with <em>Formant Whale Song</em>.</li>
+                <li><strong>Shortcuts:</strong> <code>1–9</code> tools · <code>V</code> 3D Dive · <code>E</code> Phylogeny · <code>G</code> Gene Lab · <code>A</code> Audio · <code>?</code> Guide · <code>H</code> Cinematic Mode · <code>P</code> Pause.</li>
+              </ul>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Real-Time 5-Act Coded Cinematic Overture Overlay -->
+      <div id="cinema-overlay" class="cinema-overlay" aria-live="polite">
+        <div class="letterbox letterbox-top">
+          <span class="cinema-badge">LIVE REAL-TIME FILM · ABYSSAL ENGINE</span>
+          <button id="btn-skip-cinema" class="cinema-skip-btn">Skip Intro →</button>
+        </div>
+
+        <!-- Act II Holographic Live Mind PIP -->
+        <div id="cinema-brain-pip" class="cinema-brain-pip">
+          <p id="cinema-brain-title" class="eyebrow">LIVE NEURAL MIND</p>
+          <canvas id="cinema-brain-canvas" width="256" height="196"></canvas>
+        </div>
+
+        <!-- Act V Final Radiant Title Card -->
+        <div id="cinema-final-title" class="cinema-final-title">
+          <p class="eyebrow">EVERY CURRENT · EVERY MIND · EVERY NOTE</p>
+          <h2>ABYSSAL CHOIR</h2>
+        </div>
+
+        <div class="letterbox letterbox-bottom">
+          <div class="cinema-caption-wrap">
+            <p id="cinema-eyebrow" class="eyebrow">ACT I · THE DARK &amp; THE CURRENT</p>
+            <p id="cinema-caption" class="cinema-caption"></p>
+          </div>
+          <div class="cinema-progress-track">
+            <div id="cinema-progress-fill" class="cinema-progress-fill"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Welcome Intro Overlay Explaining the Point of It All -->
       <div id="onboarding-veil" class="onboarding-veil">
         <div class="onboarding-card">
-          <p class="eyebrow">INTERACTIVE ARTIFICIAL LIFE · GPU FLUIDS · GENERATIVE AUDIO</p>
+          <p class="eyebrow">LIVING ARTIFICIAL LIFE · GPU FLUIDS · GENERATIVE SOUND</p>
           <h2 class="onboarding-title">ABYSSAL CHOIR</h2>
           <p class="onboarding-copy">
-            Every creature swims inside a live Navier-Stokes fluid, thinks through an evolving neural network, and sings into a procedural underwater soundscape. Stir the currents, click any organism to inspect its firing brain, or splice new species in the Gene Lab.
+            Step into a self-sustaining deep-sea world where <strong>real fluid physics</strong>, <strong>evolving neural-network creatures</strong>, and a <strong>live procedural orchestra</strong> are one and the same. Watch species hunt, school, mutate, and sing—or reach in to rewire their brains, conduct them through musical gates, and dive into 3D.
           </p>
-          <div class="onboarding-actions">
-            <button id="btn-enter-audio" class="enter-btn">Enter the Abyss · Enable Audio</button>
-            <button id="btn-enter-silent" class="silent-link">Enter silently</button>
+
+          <div class="welcome-pillars">
+            <span><strong>Fluid</strong> · Real WebGL2 Navier-Stokes</span>
+            <span><strong>Minds</strong> · 185-synapse live brains</span>
+            <span><strong>Music</strong> · 100% live Web Audio</span>
           </div>
-          <p class="onboarding-hints">
-            Drag to stir · Click organism for Microscope · Scroll to zoom · Space + drag to pan · H for Cinematic Mode
-          </p>
+
+          <div class="onboarding-actions">
+            <button id="btn-watch-overture" class="enter-btn featured">▶ Watch 45s Live Cinematic Intro</button>
+            <button id="btn-enter-audio" class="enter-btn">Dive Straight In · Enable Audio</button>
+            <div class="welcome-subrow">
+              <label class="toggle-line compact" for="opt-voice-narration">
+                <input id="opt-voice-narration" type="checkbox" />
+                <span>Voice narration</span>
+              </label>
+              <button id="btn-enter-silent" class="silent-link">Enter silently</button>
+            </div>
+          </div>
         </div>
       </div>
     </main>
