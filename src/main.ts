@@ -69,6 +69,7 @@ class AbyssalApp {
   private lastPinchDist: number | null = null;
   private lastPinchCenter: { x: number; y: number } | null = null;
   private pointerDown = false;
+  private gestureWasPinch = false;
   private isPanning = false;
   private spaceHeld = false;
   private pointerButton = 0;
@@ -424,6 +425,13 @@ class AbyssalApp {
       }
     });
 
+    document.getElementById('btn-pilot-bite')?.addEventListener('click', () => {
+      if (this.eco.pilot.organismId !== null) {
+        this.eco.pilot.lungeRequested = true;
+        this.haptic(20);
+      }
+    });
+
     document.getElementById('btn-pilot-sing')?.addEventListener('click', () => {
       if (this.eco.pilot.organismId !== null) {
         this.eco.pilot.singRequested = true;
@@ -501,13 +509,7 @@ class AbyssalApp {
       this.sound.setQuantize(quantCheck.checked);
     });
     muteBtn.addEventListener('click', async () => {
-      if (!this.sound.isInitialized()) {
-        await this.sound.enable();
-      } else {
-        this.sound.setMuted(!this.sound.isMuted());
-      }
-      muteBtn.textContent = this.sound.isMuted() ? 'Unmute' : 'Mute';
-      muteBtn.classList.toggle('active', this.sound.isMuted());
+      await this.toggleMute(false);
     });
 
     micBtn.addEventListener('click', async () => {
@@ -624,16 +626,47 @@ class AbyssalApp {
     }
   };
 
+  private async toggleMute(showFeedback = true): Promise<void> {
+    if (!this.sound.isInitialized()) {
+      await this.sound.enable();
+      this.sound.setMuted(false);
+    } else {
+      this.sound.setMuted(!this.sound.isMuted());
+    }
+    const muteBtn = document.getElementById('btn-mute-audio');
+    if (muteBtn) {
+      muteBtn.textContent = this.sound.isMuted() ? 'Unmute' : 'Mute';
+      muteBtn.classList.toggle('active', this.sound.isMuted());
+    }
+    if (showFeedback) {
+      this.showToast(this.sound.isMuted() ? 'Audio muted' : 'Audio unmuted');
+    }
+  }
+
+  private refreshPilotHudLabel(org: Organism): void {
+    const labelEl = document.getElementById('pilot-hud-label');
+    if (!labelEl) return;
+    const pct = Math.round(clamp((org.energy / org.maxEnergy) * 100, 0, 100));
+    const meals = org.mealsEaten;
+    labelEl.textContent = `${org.speciesName.toUpperCase()} · ${pct}% · ATE ${meals}`;
+  }
+
   private enterPilotMode(organismId: number): void {
     const org = this.eco.getOrganismById(organismId);
     if (!org) return;
+    if (this.dive3DActive) {
+      this.setDive3D(false, true);
+    }
     this.eco.pilot.organismId = organismId;
     this.eco.pilot.steer = 0;
     this.eco.pilot.thrust = 0.45;
     this.eco.pilot.targetAngle = null;
+    this.eco.pilot.lungeRequested = false;
+    this.eco.pilot.lungeTimer = 0;
     this.camera.focusOn(org.x, org.y, Math.max(this.camera.targetZoom, 2.25));
+    document.getElementById('tool-hint-pill')?.classList.remove('visible');
     document.getElementById('pilot-hud')?.classList.add('visible');
-    document.getElementById('pilot-hud-label')!.textContent = `PILOTING ${org.speciesName.toUpperCase()} · Drag/WASD`;
+    this.refreshPilotHudLabel(org);
     this.syncPilotButton();
     if (window.innerWidth <= 680) {
       document.getElementById('microscope-drawer')?.classList.remove('open');
@@ -641,7 +674,7 @@ class AbyssalApp {
     }
     this.haptic(20);
     this.fieldGuide.markDiscovered('pilot');
-    this.showToast(`Piloting ${org.speciesName} — drag or WASD to swim, Space to sing!`);
+    this.showToast(`Piloting ${org.speciesName} — swim into smaller prey or tap Chomp (Shift/F) to eat!`);
   }
 
   private exitPilotMode(): void {
@@ -650,6 +683,8 @@ class AbyssalApp {
     this.eco.pilot.steer = 0;
     this.eco.pilot.thrust = 0;
     this.eco.pilot.targetAngle = null;
+    this.eco.pilot.lungeRequested = false;
+    this.eco.pilot.lungeTimer = 0;
     document.getElementById('pilot-hud')?.classList.remove('visible');
     this.syncPilotButton();
   }
@@ -673,7 +708,7 @@ class AbyssalApp {
       canvas.setPointerCapture(e.pointerId);
       this.activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
 
-      if (this.activePointers.size === 2) {
+      if (this.activePointers.size >= 2) {
         const pts = Array.from(this.activePointers.values());
         this.lastPinchDist = Math.hypot(pts[1]!.x - pts[0]!.x, pts[1]!.y - pts[0]!.y);
         this.lastPinchCenter = {
@@ -681,10 +716,12 @@ class AbyssalApp {
           y: (pts[0]!.y + pts[1]!.y) * 0.5,
         };
         this.pointerDown = false;
+        this.gestureWasPinch = true;
         return;
       }
 
       this.pointerDown = true;
+      this.gestureWasPinch = false;
       this.pointerButton = e.button;
       this.lastScreenX = e.clientX;
       this.lastScreenY = e.clientY;
@@ -709,52 +746,6 @@ class AbyssalApp {
           return;
         }
       }
-
-      const world = this.camera.screenToWorld(e.clientX, e.clientY);
-      if (this.activeTool === 'lure') {
-        this.eco.addLure(world.x, world.y, 178 + Math.random() * 28);
-        this.sound.playDroplet(world.x / this.eco.worldWidth, 0.82);
-        this.haptic(14);
-        this.showToast('Bioluminescent lure deployed');
-      } else if (this.activeTool === 'shockwave') {
-        this.eco.triggerShockwave(world.x, world.y);
-        this.sound.playShockwave(world.x / this.eco.worldWidth);
-        this.haptic(28);
-      } else if (this.activeTool === 'seed') {
-        const arch = (['grazer', 'swimmer', 'predator', 'signaler'] as const)[
-          Math.floor(Math.random() * 4)
-        ]!;
-        const g = createArchetypeGenome(this.eco.rng, arch);
-        const org = this.eco.releaseCustomOrganism(g, world.x, world.y);
-        this.sound.playDroplet(world.x / this.eco.worldWidth, 0.52);
-        this.haptic(12);
-        this.showToast(`Seeded ${org.speciesName} (${arch})`);
-      } else if (this.activeTool === 'leviathan') {
-        const lev = this.eco.summonLeviathan(world.x, world.y);
-        this.haptic(34);
-        this.fieldGuide.markDiscovered('titan');
-        this.showToast(`Summoned Abyssal Leviathan ${lev.speciesName}`);
-      } else if (this.activeTool === 'gate') {
-        const res = this.eco.toggleHarmonicGate(world.x, world.y);
-        this.sound.playDroplet(world.x / this.eco.worldWidth, res.gate?.noteDegree ?? 0.5);
-        this.haptic(16);
-        if (res.action === 'added') {
-          this.fieldGuide.markDiscovered('conduct');
-          this.showToast('Harmonic Gate placed · Creatures swimming through will play chords');
-        } else {
-          this.showToast('Harmonic Gate removed');
-        }
-      } else if (this.activeTool === 'turbine') {
-        const res = this.eco.toggleVortexTurbine(world.x, world.y);
-        this.sound.playDroplet(world.x / this.eco.worldWidth, res.turbine.direction > 0 ? 0.68 : 0.35);
-        this.haptic(16);
-        this.fieldGuide.markDiscovered('conduct');
-        this.showToast(
-          res.action === 'added'
-            ? `Vortex Turbine deployed (${res.turbine.direction > 0 ? 'Clockwise' : 'Counter-CW'})`
-            : `Reversed Vortex Turbine (${res.turbine.direction > 0 ? 'Clockwise' : 'Counter-CW'})`
-        );
-      }
     });
 
     canvas.addEventListener('pointermove', (e) => {
@@ -764,6 +755,7 @@ class AbyssalApp {
       }
 
       if (this.activePointers.size === 2) {
+        this.gestureWasPinch = true;
         const pts = Array.from(this.activePointers.values());
         const dist = Math.hypot(pts[1]!.x - pts[0]!.x, pts[1]!.y - pts[0]!.y);
         const center = {
@@ -852,6 +844,11 @@ class AbyssalApp {
       if (!this.pointerDown) return;
       this.pointerDown = false;
 
+      if (this.gestureWasPinch) {
+        if (this.activePointers.size === 0) this.gestureWasPinch = false;
+        return;
+      }
+
       if (this.dive3DActive) {
         if (this.dragDistance < 8) {
           const hit3D = this.dive3D.pickOrganism(e.clientX, e.clientY);
@@ -867,7 +864,14 @@ class AbyssalApp {
         this.eco.pilot.targetAngle = null;
         this.eco.pilot.thrust = 0.35;
         if (this.dragDistance < 8) {
-          this.eco.pilot.singRequested = true;
+          // Quick tap in Pilot Mode lunges & chomps forward toward where you tapped!
+          const org = this.eco.getOrganismById(this.eco.pilot.organismId);
+          if (org) {
+            const world = this.camera.screenToWorld(e.clientX, e.clientY);
+            org.angle = Math.atan2(world.y - org.y, world.x - org.x);
+          }
+          this.eco.pilot.lungeRequested = true;
+          this.haptic(18);
         }
         return;
       }
@@ -880,8 +884,62 @@ class AbyssalApp {
 
       const world = this.camera.screenToWorld(e.clientX, e.clientY);
 
+      // Single-tap world tools (deferred to pointerup so pinch-to-zoom never accidentally spawns!)
+      if (this.dragDistance < 14) {
+        if (this.activeTool === 'lure') {
+          this.eco.addLure(world.x, world.y, 178 + Math.random() * 28);
+          this.sound.playDroplet(world.x / this.eco.worldWidth, 0.82);
+          this.haptic(14);
+          this.showToast('Bioluminescent lure deployed');
+          return;
+        } else if (this.activeTool === 'shockwave') {
+          this.eco.triggerShockwave(world.x, world.y);
+          this.sound.playShockwave(world.x / this.eco.worldWidth);
+          this.haptic(28);
+          return;
+        } else if (this.activeTool === 'seed') {
+          const arch = (['grazer', 'swimmer', 'predator', 'signaler'] as const)[
+            Math.floor(Math.random() * 4)
+          ]!;
+          const g = createArchetypeGenome(this.eco.rng, arch);
+          const org = this.eco.releaseCustomOrganism(g, world.x, world.y);
+          this.sound.playDroplet(world.x / this.eco.worldWidth, 0.52);
+          this.haptic(12);
+          this.showToast(`Seeded ${org.speciesName} (${arch})`);
+          return;
+        } else if (this.activeTool === 'leviathan') {
+          const lev = this.eco.summonLeviathan(world.x, world.y);
+          this.haptic(34);
+          this.fieldGuide.markDiscovered('titan');
+          this.showToast(`Summoned Abyssal Leviathan ${lev.speciesName}`);
+          return;
+        } else if (this.activeTool === 'gate') {
+          const res = this.eco.toggleHarmonicGate(world.x, world.y);
+          this.sound.playDroplet(world.x / this.eco.worldWidth, res.gate?.noteDegree ?? 0.5);
+          this.haptic(16);
+          if (res.action === 'added') {
+            this.fieldGuide.markDiscovered('conduct');
+            this.showToast('Harmonic Gate placed · Creatures swimming through will play chords');
+          } else {
+            this.showToast('Harmonic Gate removed');
+          }
+          return;
+        } else if (this.activeTool === 'turbine') {
+          const res = this.eco.toggleVortexTurbine(world.x, world.y);
+          this.sound.playDroplet(world.x / this.eco.worldWidth, res.turbine.direction > 0 ? 0.68 : 0.35);
+          this.haptic(16);
+          this.fieldGuide.markDiscovered('conduct');
+          this.showToast(
+            res.action === 'added'
+              ? `Vortex Turbine deployed (${res.turbine.direction > 0 ? 'Clockwise' : 'Counter-CW'})`
+              : `Reversed Vortex Turbine (${res.turbine.direction > 0 ? 'Clockwise' : 'Counter-CW'})`
+          );
+          return;
+        }
+      }
+
       if (
-        this.dragDistance < 8 &&
+        this.dragDistance < 10 &&
         !['lure', 'shockwave', 'seed', 'leviathan', 'gate', 'turbine'].includes(this.activeTool)
       ) {
         const hit = this.eco.findOrganismNear(
@@ -947,6 +1005,11 @@ class AbyssalApp {
           this.eco.pilot.singRequested = true;
           return;
         }
+        if (k === 'shift' || k === 'f') {
+          e.preventDefault();
+          this.eco.pilot.lungeRequested = true;
+          return;
+        }
         if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) {
           e.preventDefault();
           return;
@@ -986,8 +1049,7 @@ class AbyssalApp {
       } else if (k === 'a') {
         this.setAudioOpen(!this.audioOpen);
       } else if (k === 'm') {
-        this.sound.setMuted(!this.sound.isMuted());
-        this.showToast(this.sound.isMuted() ? 'Audio muted' : 'Audio unmuted');
+        void this.toggleMute(true);
       } else if (k === 'h') {
         this.setCinematicMode(!this.cinematicMode);
       } else if (k === 'escape') {
@@ -1032,6 +1094,9 @@ class AbyssalApp {
   }
 
   private setTool(tool: ToolMode, showHint = false): void {
+    if (this.eco.pilot.organismId !== null) {
+      this.exitPilotMode();
+    }
     this.activeTool = tool;
     document.querySelectorAll<HTMLButtonElement>('[data-tool]').forEach((btn) => {
       btn.classList.toggle('active', btn.dataset.tool === tool);
@@ -1262,6 +1327,9 @@ class AbyssalApp {
     }
     if (this.audioOpen && this.frameCounter % 2 === 0) {
       this.drawAudioVisualizer();
+    }
+    if (this.eco.pilot.organismId !== null && selectedOrg && this.frameCounter % 6 === 0) {
+      this.refreshPilotHudLabel(selectedOrg);
     }
     if (this.frameCounter % 12 === 0) {
       this.refreshTopTelemetry();

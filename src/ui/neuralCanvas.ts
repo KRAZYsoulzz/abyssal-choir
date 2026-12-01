@@ -109,8 +109,35 @@ export function performBrainSurgeryClick(
     }
   }
 
-  // 3. Hit-test Synapses (closest bezier midpoint/segment)
-  let bestDist = 14;
+  // 2b. Hit-test Input Neurons (amplify or invert strongest outgoing sensory synapse)
+  for (let i = 0; i < NN_INPUT_COUNT; i++) {
+    const iy = yPos(i, NN_INPUT_COUNT);
+    if (Math.hypot(px - xIn, py - iy) <= 12) {
+      let bestH = 0;
+      let bestAbs = -1;
+      for (let h = 0; h < NN_HIDDEN_COUNT; h++) {
+        const val = Math.abs(weights[h * NN_INPUT_COUNT + i]!);
+        if (val > bestAbs) {
+          bestAbs = val;
+          bestH = h;
+        }
+      }
+      const idx = bestH * NN_INPUT_COUNT + i;
+      const cur = weights[idx]!;
+      const next = Math.abs(cur) > 1.7 ? -cur * 0.75 : clamp((cur >= 0 ? 1 : -1) * (Math.abs(cur) + 0.85), -2.6, 2.6);
+      weights[idx] = next;
+      lastFlash = { weightIndex: idx, expiresAt: performance.now() + 950 };
+      return {
+        kind: 'neuron',
+        weightIndex: idx,
+        label: `Boosted ${SHORT_INPUTS[i]} → H${bestH + 1} (${next >= 0 ? '+' : ''}${next.toFixed(2)})`,
+        newValue: next,
+      };
+    }
+  }
+
+  // 3. Hit-test Synapses (closest bezier midpoint/segment, including recently severed)
+  let bestDist = 16;
   let bestIdx = -1;
   let bestName = '';
 
@@ -126,7 +153,8 @@ export function performBrainSurgeryClick(
     const hy = yPos(h, NN_HIDDEN_COUNT);
     for (let i = 0; i < NN_INPUT_COUNT; i++) {
       const idx = h * NN_INPUT_COUNT + i;
-      if (Math.abs(weights[idx]!) < 0.24) continue;
+      const recentlyFlashed = lastFlash?.weightIndex === idx;
+      if (Math.abs(weights[idx]!) < 0.24 && !recentlyFlashed) continue;
       const d = distToSegment(xIn, yPos(i, NN_INPUT_COUNT), xHid, hy);
       if (d < bestDist) {
         bestDist = d;
@@ -140,7 +168,8 @@ export function performBrainSurgeryClick(
     const oy = yPos(o, NN_OUTPUT_COUNT);
     for (let h = 0; h < NN_HIDDEN_COUNT; h++) {
       const idx = w2Offset + o * NN_HIDDEN_COUNT + h;
-      if (Math.abs(weights[idx]!) < 0.22) continue;
+      const recentlyFlashed = lastFlash?.weightIndex === idx;
+      if (Math.abs(weights[idx]!) < 0.22 && !recentlyFlashed) continue;
       const d = distToSegment(xHid, yPos(h, NN_HIDDEN_COUNT), xOut, oy);
       if (d < bestDist) {
         bestDist = d;

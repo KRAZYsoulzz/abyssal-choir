@@ -267,4 +267,31 @@ describe('Abyssal Choir 3.0 Features (Conductor, Brain Surgery, Evolution Chambe
     expect(result.bestFitness).toBeGreaterThanOrEqual(result.history[0]!);
     expect(result.bestGenome.diet).toBeGreaterThan(0.5);
   });
+
+  it('allows piloted organisms (including grazers & Leviathans) to lunge and eat smaller creatures', () => {
+    const eco = new Ecosystem(1600, 960, 'tidepool', 4242);
+    const pilotOrg = eco.organisms[0]!;
+    const prey = eco.organisms.find((o) => o.id !== pilotOrg.id && o.genome.bodySize <= pilotOrg.genome.bodySize * 1.15)!;
+    expect(prey).toBeDefined();
+
+    // Place prey directly in front of piloted organism's mouth and trigger Chomp lunge
+    pilotOrg.angle = 0;
+    pilotOrg.x = 700;
+    pilotOrg.y = 480;
+    prey.x = 716;
+    prey.y = 480;
+    prey.energy = 80;
+
+    eco.pilot.organismId = pilotOrg.id;
+    eco.pilot.targetAngle = 0;
+    eco.pilot.thrust = 1.0;
+    eco.pilot.lungeRequested = true;
+    const sizeBefore = pilotOrg.genome.bodySize;
+
+    eco.step(1 / 30, true);
+    expect(pilotOrg.mealsEaten).toBeGreaterThanOrEqual(1);
+    expect(eco.getOrganismById(prey.id)).toBeUndefined();
+    expect(pilotOrg.genome.bodySize).toBeGreaterThan(sizeBefore);
+    expect(eco.audioEvents.some((e) => e.type === 'hunt' && e.organismId === pilotOrg.id)).toBe(true);
+  });
 });

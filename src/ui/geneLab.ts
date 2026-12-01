@@ -278,6 +278,7 @@ export class GeneLabController {
       biteCooldown: 0,
       reproCooldown: 0,
       eatFlash: 0,
+      mealsEaten: 0,
       spine,
       sensed: {
         foodX: null,

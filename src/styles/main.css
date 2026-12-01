@@ -1211,14 +1211,16 @@ body.cinematic-mode .cinematic-exit {
   transform: translateX(-50%) translateY(10px);
   z-index: 28;
   display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
   align-items: center;
-  gap: 9px;
+  gap: 7px 9px;
   padding: 7px 12px;
   background: rgba(10, 22, 34, 0.88);
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
   border: 1px solid rgba(240, 179, 105, 0.45);
-  border-radius: 999px;
+  border-radius: 18px;
   box-shadow: var(--shadow-glass);
   font-family: var(--font-mono);
   font-size: 0.7rem;
@@ -1226,7 +1228,7 @@ body.cinematic-mode .cinematic-exit {
   opacity: 0;
   pointer-events: none;
   transition: opacity 0.22s ease, transform 0.22s ease;
-  max-width: calc(100vw - 24px);
+  max-width: calc(100vw - 20px);
 }
 
 .pilot-hud.visible {
@@ -1244,9 +1246,9 @@ body.cinematic-mode .cinematic-exit {
 }
 
 .pilot-btn {
-  border: 1px solid rgba(240, 179, 105, 0.45);
-  background: rgba(240, 179, 105, 0.18);
-  color: var(--accent-amber);
+  border: 1px solid rgba(92, 225, 230, 0.42);
+  background: rgba(92, 225, 230, 0.14);
+  color: #e4fbff;
   font-family: var(--font-sans);
   font-size: 0.72rem;
   font-weight: 600;
@@ -1254,6 +1256,16 @@ body.cinematic-mode .cinematic-exit {
   border-radius: 999px;
   cursor: pointer;
   white-space: nowrap;
+}
+
+.pilot-btn.bite {
+  border-color: rgba(240, 179, 105, 0.62);
+  background: rgba(240, 179, 105, 0.22);
+  color: #fff2dc;
+}
+
+.pilot-btn.bite:hover {
+  background: rgba(240, 179, 105, 0.36);
 }
 
 .pilot-btn.subtle {

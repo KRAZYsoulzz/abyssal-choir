@@ -406,7 +406,18 @@ export class AbyssalSoundscape {
     this.activeVoices++;
 
     let duration = 1.8;
-    if (ev.voice === 0) {
+    if (ev.type === 'hunt') {
+      // Crisp underwater chomp snap + warm resonant sub-thump on predation!
+      const freq = this.pickScaleFrequency(ev.pitchFactor, 0);
+      duration = 0.9;
+      this.playChompSnap(ctx, depthFilter, startTime, freq, amp * 1.45);
+    } else if (ev.type === 'gate') {
+      // Resonant Conductor Harmonic Gate dual-interval chord chime
+      const freq = this.pickScaleFrequency(ev.pitchFactor, 1);
+      duration = 2.6;
+      this.playHarmonicBell(ctx, depthFilter, startTime, freq, amp * 1.15, duration);
+      this.playFmChime(ctx, depthFilter, startTime + 0.055, freq * 1.5, amp * 0.72, 1.85);
+    } else if (ev.voice === 0) {
       const freq = this.pickScaleFrequency(ev.pitchFactor, 1);
       duration = 1.9;
       this.playFmChime(ctx, depthFilter, startTime, freq, amp, duration);
@@ -423,12 +434,6 @@ export class AbyssalSoundscape {
       const freq = midiToFreq(this.rootMidi - 12 + this.chordOffset);
       duration = 4.2;
       this.playWhaleSong(ctx, depthFilter, startTime, freq, amp * 1.45, duration);
-    } else if (ev.type === 'gate') {
-      // Resonant Conductor Harmonic Gate dual-interval chord chime
-      const freq = this.pickScaleFrequency(ev.pitchFactor, 1);
-      duration = 2.6;
-      this.playHarmonicBell(ctx, depthFilter, startTime, freq, amp * 1.15, duration);
-      this.playFmChime(ctx, depthFilter, startTime + 0.055, freq * 1.5, amp * 0.72, 1.85);
     } else {
       const freq = this.pickScaleFrequency(ev.pitchFactor, 1);
       duration = 2.5;
@@ -438,6 +443,42 @@ export class AbyssalSoundscape {
     window.setTimeout(() => {
       this.activeVoices = Math.max(0, this.activeVoices - 1);
     }, Math.ceil((startTime - ctx.currentTime + duration) * 1000));
+  }
+
+  private playChompSnap(
+    ctx: AudioContext,
+    dest: AudioNode,
+    t: number,
+    freq: number,
+    amp: number
+  ): void {
+    // Low resonant thump
+    const sub = ctx.createOscillator();
+    const subEnv = ctx.createGain();
+    sub.type = 'triangle';
+    sub.frequency.setValueAtTime(Math.max(85, freq * 0.65), t);
+    sub.frequency.exponentialRampToValueAtTime(42, t + 0.24);
+    subEnv.gain.setValueAtTime(0.0001, t);
+    subEnv.gain.linearRampToValueAtTime(amp * 1.2, t + 0.012);
+    subEnv.gain.exponentialRampToValueAtTime(0.0001, t + 0.32);
+    sub.connect(subEnv);
+    subEnv.connect(dest);
+    sub.start(t);
+    sub.stop(t + 0.34);
+
+    // Crisp bioluminescent chime confirmation
+    const ping = ctx.createOscillator();
+    const pingEnv = ctx.createGain();
+    ping.type = 'sine';
+    ping.frequency.setValueAtTime(freq * 2.0, t + 0.02);
+    ping.frequency.exponentialRampToValueAtTime(freq * 1.5, t + 0.48);
+    pingEnv.gain.setValueAtTime(0.0001, t + 0.02);
+    pingEnv.gain.linearRampToValueAtTime(amp * 0.65, t + 0.035);
+    pingEnv.gain.exponentialRampToValueAtTime(0.0001, t + 0.58);
+    ping.connect(pingEnv);
+    pingEnv.connect(dest);
+    ping.start(t + 0.02);
+    ping.stop(t + 0.6);
   }
 
   private playFmChime(

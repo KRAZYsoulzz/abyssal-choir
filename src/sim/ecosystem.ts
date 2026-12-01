@@ -74,6 +74,7 @@ export interface Organism {
   biteCooldown: number;
   reproCooldown: number;
   eatFlash: number;
+  mealsEaten: number;
 
   /** Articulated body spine in world coordinates (0 = head, N-1 = tail tip) */
   spine: SpineNode[];
@@ -139,6 +140,8 @@ export interface PilotControlState {
   thrust: number; // 0..1
   targetAngle: number | null; // optional touch-joystick / vector heading
   singRequested: boolean;
+  lungeRequested: boolean;
+  lungeTimer: number;
 }
 
 export type OceanEventKind = 'plankton_rain' | 'jetstream' | 'choir_wave' | 'leviathan';
@@ -226,6 +229,8 @@ export class Ecosystem {
     thrust: 0,
     targetAngle: null,
     singRequested: false,
+    lungeRequested: false,
+    lungeTimer: 0,
   };
 
   public readonly maxPopulation = 260;
@@ -421,6 +426,7 @@ export class Ecosystem {
       biteCooldown: 0,
       reproCooldown: isLeviathan ? 45 : 6,
       eatFlash: 0,
+      mealsEaten: 0,
       spine,
       sensed: {
         foodX: null,
@@ -1148,10 +1154,11 @@ export class Ecosystem {
 
       // Direct Pilot Mode motor cortex override
       const isPiloted = this.pilot.organismId === org.id;
+      let isLunging = false;
       if (isPiloted) {
         if (this.pilot.targetAngle !== null) {
           const diff = wrapAngle(this.pilot.targetAngle - org.angle);
-          steerOut = clamp(diff * 2.2, -1, 1);
+          steerOut = clamp(diff * 2.4, -1, 1);
         } else {
           steerOut = clamp(this.pilot.steer, -1, 1);
         }
@@ -1161,6 +1168,29 @@ export class Ecosystem {
           chemOut = 1.0;
           org.singCooldown = 0;
           this.pilot.singRequested = false;
+        }
+        if (this.pilot.lungeRequested) {
+          this.pilot.lungeRequested = false;
+          this.pilot.lungeTimer = 0.34;
+          org.biteCooldown = 0;
+          org.eatFlash = 0.85;
+          org.vx += Math.cos(org.angle) * 165;
+          org.vy += Math.sin(org.angle) * 165;
+          const rgb = hslToRgb(g.hue, 0.95, 0.65);
+          this.fluid.addForce(
+            org.x,
+            org.y,
+            Math.cos(org.angle) * 120,
+            Math.sin(org.angle) * 120,
+            64,
+            [rgb[0] * 0.65, rgb[1] * 0.65, rgb[2] * 0.65],
+            true
+          );
+        }
+        if (this.pilot.lungeTimer > 0) {
+          this.pilot.lungeTimer = Math.max(0, this.pilot.lungeTimer - safeDt);
+          isLunging = true;
+          thrustOut = 1.35;
         }
       }
 
@@ -1185,7 +1215,8 @@ export class Ecosystem {
       org.vx = (org.vx + (ax + (fvx - org.vx) * 1.65) * safeDt) * drag;
       org.vy = (org.vy + (ay + (fvy - org.vy) * 1.65) * safeDt) * drag;
 
-      const maxSpeed = (98 + g.finLength * 42) * g.metabolism * (isPiloted ? 1.35 : 1);
+      const maxSpeed =
+        (98 + g.finLength * 42) * g.metabolism * (isPiloted ? (isLunging ? 1.95 : 1.35) : 1);
       const curSpeed = Math.hypot(org.vx, org.vy);
       if (curSpeed > maxSpeed) {
         org.vx = (org.vx / curSpeed) * maxSpeed;
@@ -1315,32 +1346,91 @@ export class Ecosystem {
         }
       }
 
-      // Feeding: predation on nearby smaller/grazer prey
-      if (g.diet > 0.44 && org.biteCooldown <= 0 && nearestPrey && !deadIds.has(nearestPrey.id)) {
-        const biteRange = 13 + (g.bodySize + nearestPrey.genome.bodySize) * 8.5;
-        if (nearestPreyDist <= biteRange) {
-          const predEfficiency = clamp((g.diet - 0.35) * 1.45, 0.2, 1.0);
-          const damage = (42 + g.bodySize * 28) * predEfficiency;
-          nearestPrey.energy -= damage;
-          org.biteCooldown = 1.15 / g.metabolism;
+      // Feeding: predation on nearby smaller/edible prey (post-movement accurate mouth reach)
+      const canHunt = isPiloted || g.diet > 0.44;
+      if (canHunt && org.biteCooldown <= 0) {
+        let targetPrey: Organism | null = null;
+        let targetDist = Infinity;
+
+        if (isPiloted) {
+          // Piloted organisms can actively hunt & devour smaller/comparable creatures on contact or lunge!
+          const mouthX = org.x + Math.cos(org.angle) * (6 + g.bodySize * 5.5);
+          const mouthY = org.y + Math.sin(org.angle) * (6 + g.bodySize * 5.5);
+          const searchR = 26 + g.bodySize * 18 + (isLunging ? 18 : 0);
+          const nearBite = this.spatialHash.queryRadius(mouthX, mouthY, searchR, this.queryBuf);
+          const maxEdibleScale = org.isLeviathan
+            ? 10.0
+            : isLunging
+            ? 1.55
+            : g.diet >= 0.35
+            ? 1.4
+            : 1.18;
+
+          for (let bi = 0; bi < nearBite.length; bi++) {
+            const cand = nearBite[bi]!;
+            if (cand.id === org.id || deadIds.has(cand.id) || cand.isLeviathan) continue;
+            if (cand.genome.bodySize > g.bodySize * maxEdibleScale) continue;
+            const dMouth = Math.hypot(cand.x - mouthX, cand.y - mouthY);
+            const biteR = 16 + (g.bodySize + cand.genome.bodySize) * 9.5 + (isLunging ? 12 : 0);
+            if (dMouth <= biteR && dMouth < targetDist) {
+              targetDist = dMouth;
+              targetPrey = cand;
+            }
+          }
+        } else if (nearestPrey && !deadIds.has(nearestPrey.id)) {
+          const liveDist = Math.hypot(nearestPrey.x - org.x, nearestPrey.y - org.y);
+          const biteRange = 16 + (g.bodySize + nearestPrey.genome.bodySize) * 9.5;
+          if (liveDist <= biteRange) {
+            targetPrey = nearestPrey;
+            targetDist = liveDist;
+          }
+        }
+
+        if (targetPrey) {
+          const predEfficiency = isPiloted
+            ? 1.0
+            : clamp((g.diet - 0.35) * 1.45, 0.25, 1.0);
+          const damage = isPiloted
+            ? (105 + g.bodySize * 48) * (isLunging ? 1.5 : 1.0)
+            : (48 + g.bodySize * 30) * predEfficiency;
+          targetPrey.energy -= damage;
+          targetPrey.eatFlash = 1.0;
+          org.biteCooldown = isPiloted ? 0.36 : 1.05 / g.metabolism;
           org.eatFlash = 1.0;
 
-          if (nearestPrey.energy <= 0) {
-            deadIds.add(nearestPrey.id);
-            const energyGain = (34 + nearestPrey.maxEnergy * 0.42) * predEfficiency;
+          if (targetPrey.energy <= 0) {
+            deadIds.add(targetPrey.id);
+            org.mealsEaten++;
+            const energyGain = (38 + targetPrey.maxEnergy * 0.45) * predEfficiency;
             org.energy = Math.min(org.maxEnergy, org.energy + energyGain);
-            // Bioluminescent predation burst in GPU fluid
-            const rgb = hslToRgb(g.hue, 0.95, 0.6);
+            if (isPiloted && !org.isLeviathan) {
+              // Subtle apex growth reward as you eat in Pilot Mode!
+              g.bodySize = Math.min(2.35, g.bodySize + 0.035);
+            }
+            // Bioluminescent predation burst in GPU fluid + crisp visual chomp ring
+            const rgb = hslToRgb(g.hue, 0.95, 0.62);
             this.fluid.addForce(
-              nearestPrey.x,
-              nearestPrey.y,
-              org.vx * 0.6,
-              org.vy * 0.6,
-              64,
+              targetPrey.x,
+              targetPrey.y,
+              org.vx * 0.65,
+              org.vy * 0.65,
+              68,
               [rgb[0] * 0.95, rgb[1] * 0.95, rgb[2] * 0.95],
               true
             );
-            this.fluid.addNutrient(nearestPrey.x, nearestPrey.y, 0.22, 65);
+            this.fluid.addNutrient(targetPrey.x, targetPrey.y, 0.22, 65);
+            if (this.shockwaves.length < 18) {
+              this.shockwaves.push({
+                id: this.nextFxId++,
+                x: targetPrey.x,
+                y: targetPrey.y,
+                radius: 8,
+                maxRadius: isPiloted ? 58 : 38,
+                life: 0.42,
+                maxLife: 0.42,
+                hue: g.hue,
+              });
+            }
             if (emitAudio && this.audioEvents.length < 24) {
               this.audioEvents.push({
                 type: 'hunt',
@@ -1349,12 +1439,36 @@ export class Ecosystem {
                 voice: 2,
                 nx: clamp(org.x / this.worldWidth, 0, 1),
                 ny: clamp(org.y / this.worldHeight, 0, 1),
-                intensity: 0.72,
+                intensity: isPiloted ? 0.95 : 0.72,
                 pitchFactor: clamp(1 - (g.bodySize - 0.65) / 1.5, 0, 1),
               });
             }
           } else {
             org.energy = Math.min(org.maxEnergy, org.energy + damage * 0.45);
+            // Visible non-lethal bite spark + knockback so every bite reads clearly!
+            targetPrey.vx += Math.cos(org.angle) * 45;
+            targetPrey.vy += Math.sin(org.angle) * 45;
+            const rgb = hslToRgb(g.hue, 0.9, 0.6);
+            this.fluid.pushGpuSplat(
+              targetPrey.x,
+              targetPrey.y,
+              org.vx * 0.4,
+              org.vy * 0.4,
+              36,
+              [rgb[0] * 0.6, rgb[1] * 0.6, rgb[2] * 0.6]
+            );
+            if (this.shockwaves.length < 18) {
+              this.shockwaves.push({
+                id: this.nextFxId++,
+                x: targetPrey.x,
+                y: targetPrey.y,
+                radius: 5,
+                maxRadius: 28,
+                life: 0.28,
+                maxLife: 0.28,
+                hue: g.hue,
+              });
+            }
           }
         }
       }
