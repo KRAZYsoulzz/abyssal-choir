@@ -73,6 +73,8 @@ class AbyssalApp {
   private isPanning = false;
   private spaceHeld = false;
   private pointerButton = 0;
+  private downScreenX = 0;
+  private downScreenY = 0;
   private lastScreenX = 0;
   private lastScreenY = 0;
   private dragDistance = 0;
@@ -703,9 +705,37 @@ class AbyssalApp {
     const canvas = this.ecoCanvas;
     canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 
+    const resetPointers = () => {
+      this.activePointers.clear();
+      this.lastPinchDist = null;
+      this.lastPinchCenter = null;
+      this.pointerDown = false;
+      this.gestureWasPinch = false;
+      this.isPanning = false;
+      canvas.classList.remove('panning');
+    };
+
+    window.addEventListener('blur', resetPointers);
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) resetPointers();
+    });
+
     canvas.addEventListener('pointerdown', (e) => {
       if (this.overture.isActive()) return;
-      canvas.setPointerCapture(e.pointerId);
+
+      // By W3C Pointer Events spec, isPrimary=true on pointerdown means it is the first
+      // finger/mouse currently down. Evict any stale ghost pointer IDs left over from
+      // interrupted mobile gestures so single-finger touch can NEVER lock up!
+      if (e.isPrimary || e.pointerType === 'mouse') {
+        this.activePointers.clear();
+        this.gestureWasPinch = false;
+      }
+
+      try {
+        canvas.setPointerCapture(e.pointerId);
+      } catch {
+        // Some mobile browsers reject pointer capture on certain touch transitions
+      }
       this.activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
 
       if (this.activePointers.size >= 2) {
@@ -723,6 +753,8 @@ class AbyssalApp {
       this.pointerDown = true;
       this.gestureWasPinch = false;
       this.pointerButton = e.button;
+      this.downScreenX = e.clientX;
+      this.downScreenY = e.clientY;
       this.lastScreenX = e.clientX;
       this.lastScreenY = e.clientY;
       this.dragDistance = 0;
@@ -746,6 +778,15 @@ class AbyssalApp {
           return;
         }
       }
+
+      // Continuous brushes also give immediate feedback right on touch/click
+      const world = this.camera.screenToWorld(e.clientX, e.clientY);
+      if (this.activeTool === 'nutrient') {
+        this.eco.scatterNutrients(world.x, world.y);
+      } else if (this.activeTool === 'thermal') {
+        const warm = !(e.altKey || this.pointerButton === 2);
+        this.eco.applyThermalBrush(world.x, world.y, warm);
+      }
     });
 
     canvas.addEventListener('pointermove', (e) => {
@@ -754,7 +795,7 @@ class AbyssalApp {
         this.activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
       }
 
-      if (this.activePointers.size === 2) {
+      if (this.activePointers.size >= 2) {
         this.gestureWasPinch = true;
         const pts = Array.from(this.activePointers.values());
         const dist = Math.hypot(pts[1]!.x - pts[0]!.x, pts[1]!.y - pts[0]!.y);
@@ -835,13 +876,17 @@ class AbyssalApp {
     });
 
     const endPointer = (e: PointerEvent) => {
-      this.activePointers.delete(e.pointerId);
+      const wasTracked = this.activePointers.delete(e.pointerId);
       if (this.activePointers.size < 2) {
         this.lastPinchDist = null;
         this.lastPinchCenter = null;
       }
 
-      if (!this.pointerDown) return;
+      if (!wasTracked && !this.pointerDown) return;
+      if (!this.pointerDown) {
+        if (this.activePointers.size === 0) this.gestureWasPinch = false;
+        return;
+      }
       this.pointerDown = false;
 
       if (this.gestureWasPinch) {
@@ -849,8 +894,11 @@ class AbyssalApp {
         return;
       }
 
+      // Use net start->end displacement (immune to 120Hz touchscreen micro-jitter!)
+      const netMove = Math.hypot(e.clientX - this.downScreenX, e.clientY - this.downScreenY);
+
       if (this.dive3DActive) {
-        if (this.dragDistance < 8) {
+        if (netMove < 22) {
           const hit3D = this.dive3D.pickOrganism(e.clientX, e.clientY);
           if (hit3D) {
             this.haptic(12);
@@ -863,7 +911,7 @@ class AbyssalApp {
       if (this.eco.pilot.organismId !== null) {
         this.eco.pilot.targetAngle = null;
         this.eco.pilot.thrust = 0.35;
-        if (this.dragDistance < 8) {
+        if (netMove < 24) {
           // Quick tap in Pilot Mode lunges & chomps forward toward where you tapped!
           const org = this.eco.getOrganismById(this.eco.pilot.organismId);
           if (org) {
@@ -884,8 +932,8 @@ class AbyssalApp {
 
       const world = this.camera.screenToWorld(e.clientX, e.clientY);
 
-      // Single-tap world tools (deferred to pointerup so pinch-to-zoom never accidentally spawns!)
-      if (this.dragDistance < 14) {
+      // Single-tap world placement tools (generous net displacement tolerance so phone thumb taps always work!)
+      if (netMove < 40) {
         if (this.activeTool === 'lure') {
           this.eco.addLure(world.x, world.y, 178 + Math.random() * 28);
           this.sound.playDroplet(world.x / this.eco.worldWidth, 0.82);
@@ -938,31 +986,45 @@ class AbyssalApp {
         }
       }
 
-      if (
-        this.dragDistance < 10 &&
-        !['lure', 'shockwave', 'seed', 'leviathan', 'gate', 'turbine'].includes(this.activeTool)
-      ) {
-        const hit = this.eco.findOrganismNear(
-          world.x,
-          world.y,
-          42 / Math.max(1, this.camera.zoom * 0.7)
-        );
-        if (hit) {
-          this.haptic(12);
-          this.selectOrganism(hit, true);
-        } else if (this.activeTool === 'nutrient') {
+      // Nutrients & Thermal always drop a cloud/plume on tap (never accidentally hijacked by Microscope!)
+      if (netMove < 26) {
+        if (this.activeTool === 'nutrient') {
           this.eco.scatterNutrients(world.x, world.y);
           this.sound.playDroplet(world.x / this.eco.worldWidth, 0.65);
+          this.haptic(10);
+          return;
         } else if (this.activeTool === 'thermal') {
           const warm = !(e.altKey || this.pointerButton === 2);
           this.eco.applyThermalBrush(world.x, world.y, warm);
+          this.haptic(12);
           this.showToast(warm ? 'Warm thermal plume released' : 'Cold abyssal eddy released');
+          return;
+        } else if (this.activeTool === 'stir') {
+          const hit = this.eco.findOrganismNear(
+            world.x,
+            world.y,
+            46 / Math.max(1, this.camera.zoom * 0.7)
+          );
+          if (hit) {
+            this.haptic(12);
+            this.selectOrganism(hit, true);
+          } else {
+            // Subtle fluid ripple even on a single tap with Stir
+            const a = Math.random() * Math.PI * 2;
+            this.eco.stirCurrent(world.x, world.y, Math.cos(a) * 18, Math.sin(a) * 18);
+          }
         }
       }
     };
 
-    canvas.addEventListener('pointerup', endPointer);
-    canvas.addEventListener('pointercancel', endPointer);
+    window.addEventListener('pointerup', endPointer);
+    window.addEventListener('pointercancel', endPointer);
+    canvas.addEventListener('lostpointercapture', (e) => {
+      this.activePointers.delete(e.pointerId);
+      if (this.activePointers.size === 0) {
+        this.gestureWasPinch = false;
+      }
+    });
 
     canvas.addEventListener(
       'wheel',
@@ -1096,6 +1158,9 @@ class AbyssalApp {
   private setTool(tool: ToolMode, showHint = false): void {
     if (this.eco.pilot.organismId !== null) {
       this.exitPilotMode();
+    }
+    if (this.dive3DActive) {
+      this.setDive3D(false, true);
     }
     this.activeTool = tool;
     document.querySelectorAll<HTMLButtonElement>('[data-tool]').forEach((btn) => {
